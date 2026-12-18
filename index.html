@@ -221,24 +221,25 @@ $('armorToggle').onclick=()=>{if(mode==='play'&&dummyCount){armorMode=(armorMode
 const battleHint=$('hint').innerHTML;
 // 整備原型假設：每部位有原裝、初始替換件和一個擊破解鎖件。
 const parts=[
- ['頭部','廣域雷達','射程 +10%','遠望陣列','射程 +20%'],
- ['身體','複合裝甲','生命 +20','重型裝甲','生命 +40'],
- ['左臂','防護盾','接觸傷害 −30%','追擊彈艙','追加 1 枚飛彈'],
+ ['頭裝','廣域雷達','射程 +10%','遠望陣列','射程 +20%'],
+ ['機體','複合機體','生命 +20／移速 +15','重型機體','生命 +40／移速 +30'],
+ ['臂掛','防護盾','接觸傷害 −30%','追擊彈艙','追加 1 枚飛彈'],
  ['腿部','輕量腿甲','移速 +15','疾行腿甲','移速 +30'],
- ['背部','微型彈艙','追蹤飛彈 +1','雙聯彈艙','追蹤飛彈 +2'],
+ ['背包','微型彈艙','追蹤飛彈 +1','雙聯彈艙','追蹤飛彈 +2'],
  ['輔助','磁力回收','拾取半徑 +40','引力回收','拾取半徑 +80'],
  ['右臂','輕型臂甲','外觀改裝','重型臂甲','外觀改裝']
 ];
 // 紙娃娃：共用 208px 腳底座標，依方向切換遮擋順序。
 const series=['赤焰','蒼翼','紫晶'],wardrobe=types.map((_,i)=>parts.map(()=>i));
 const framesByLook=new Map();
-function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=protection[types.indexOf(t)]){
- const key=guard.join(',')+'/'+look.join('')+'/'+gear.join('')+'/'+d+k;
+function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=protection[types.indexOf(t)],pair=mounts[types.indexOf(t)]){
+ const pilotId=types.indexOf(t);
+ const key=pilotId+":"+pair.join("")+":"+guard.join(',')+'/'+look.join('')+'/'+gear.join('')+'/'+d+k;
  if(framesByLook.has(key))return framesByLook.get(key);
  const a=document.createElement('canvas');a.width=a.height=208;
  const g=a.getContext('2d'),f=Math.min(d,8-d),back=f<2,side=f===2,run=k>=4;
  if(d>4){g.translate(208,0);g.scale(-1,1)}
- const art=j=>animationFrames.get(types[look[j]])[f][k];
+ const art=j=>animationFrames.get(types[j===0?pilotId:look[1]])[f][k];
  const palette=[['#81202a','#ef4038','#ffd26c'],['#384a61','#ddeefa','#40ffe1'],['#4f2c74','#b191d8','#ff99ff']];
  function path(x){g.beginPath();for(let i=0;i<x.length;i+=2)g.lineTo(x[i],x[i+1]);g.closePath()}
  function plate(c,...x){path(x);g.fillStyle=c;g.fill();g.lineWidth=1.1;g.strokeStyle='#211d33';g.stroke()}
@@ -248,7 +249,20 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  const [dark,base,glow]=palette[look[4]];
  for(const s of [-1,1]){
  g.save();g.translate(104+dx-(f%4?10:0),93+dy);g.scale(s*(f%4&&s>0?.48:1),1);g.rotate(s*swing*.06);
- const len=[40,69,58][look[4]];
+ const len=[48,72,61][look[4]];
+ plate('#202b41',0,-4,31,-16,39,-4,10,13);
+ if(gear[4]){
+ plate("#637995",14,0,31,-19,43,-17,35,4,23,9);
+ g.save();g.translate(42,-13);g.rotate(.31);
+ plate('#1d283e',-15,-22,10,-24,16,-14,14,18,-12,21);
+ plate(base,-12,-20,8,-21,12,-12,10,10,-10,14);
+ plate(dark,-9,-16,7,-17,8,3,-8,4);
+ for(let q=0;q<gear[4]*2;q++){
+ const x=-6+8*(q%2),y=-14+9*Math.floor(q/2);
+ plate(glow,x,y,x+5,y,x+5,y+5,x,y+5)
+ }
+ g.restore()
+ }
  for(let n=0;n<(look[4]===2?3:1);n++){
  g.save();g.translate(0,n*13);g.rotate(.16*n);
  plate(dark,4,4,32,-6,len,36,26,20,12,23);
@@ -258,12 +272,71 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  if(gear[4])for(let n=0;n<gear[4];n++)plate('#ffe790',23+n*9,3,27+n*9,7,23+n*9,12,19+n*9,7);
  g.restore()
  }}
+ // Hand hardpoints follow the forearm, with limited swing for heavy equipment.
+ function mount(j){
+ const id=pair[j===2?0:1],w=arsenal[id],lit=w.kind==='beam'?'#71f6ff':'#ffaf52';
+ if(j===2&&(gear[2]||look[2]!==look[1])){
+ const [dark,base,glow]=palette[look[2]];
+ plate(dark,0,5,13,-3,19,17,9,27,0,19);
+ plate(base,3,6,12,0,15,15,8,21);
+ for(let n=0;n<gear[2];n++)plate(glow,5+n*5,5,8+n*5,4,9+n*5,10,6+n*5,11)
+ }
+ if(id===4)return;
+ const steel='#374662',rim='#abc1d8',black='#151e34';
+ plate(black,-4,14,8,12,15,21,6,30,-4,28);
+ g.save();g.translate(10,19);
+ if(id===3){
+ plate(steel,-9,-13,4,-21,18,-11,17,12,5,25,-9,16);
+ plate(rim,-6,-11,4,-17,14,-10,5,-4);
+ plate('#607994',-6,-6,3,0,4,19,-6,12);
+ plate(lit,6,-2,14,-8,13,9,7,16)
+ }else{
+ plate(black,-7,-16,7,-18,11,-9,9,12,-7,15);
+ plate(steel,-5,-13,6,-15,8,7,-5,10);
+ plate(rim,-5,-12,3,-14,5,-10,-5,-7);
+ plate(lit,-2,-5,5,-7,5,2,-2,4);
+ if(w.slot===0){
+ if(id===0)plate('#bafaff',-4,12,8,9,12,39,1,33);
+ else for(let n=0;n<3;n++){g.save();g.translate(2,20);g.rotate(n*2.094);plate(rim,0,-4,15,-4,18,4,0,4);g.restore()}
+ plate(lit,0,12,5,11,6,27,2,24)
+ }else if(w.slot===1){
+ for(const x of [-6,1,8]){
+ plate(black,x-3,7,x+3,7,x+3,24,x-3,24);
+ plate(rim,x-2,10,x+1,10,x+1,20,x-2,20);
+ plate(lit,x-2,22,x+2,22,x+2,26,x-2,26)
+ }
+ }else{
+ plate(black,-5,7,7,6,7,38,-5,38);
+ plate(rim,-4,10,-1,10,-1,35,-4,35);
+ plate(lit,1,8,4,8,4,36,1,36);
+ plate(steel,-7,32,9,32,9,41,-7,41);
+ plate(lit,-5,37,7,37,7,40,-5,40)
+ }
+ }
+ g.restore()
+ }
+ function headset(){
+ const [dark,base,light]=palette[look[0]];
+ for(const sign of [-1,1]){
+ if(f%4&&sign>0)continue;
+ g.save();g.translate(104+dx+(f%4?(side?3:f===1?10:-6):sign*20),61+dy);g.scale(sign,1);
+ const height=[24,31,37][gear[0]];
+ plate(dark,-4,-8,10,-5,10,7,0,14,-5,10);
+ plate(base,-2,0,6,-4,8,6,2,10,-2,7);
+ plate(dark,-7,-10,7,-20,10,4,1,14,-7,7);
+ plate(base,-6,-7,8,-height,10,-8,3,5,-5,4);
+ plate(light,-3,-5,5,-height+9,3,-4,0,1);
+ if(gear[0])plate(light,7,-6,16,-height+6,12,-3,7,4);
+ if(gear[0]===2)plate(base,8,3,22,-8,16,5,5,10);
+ g.restore()
+ }
+ }
  function arm(s){
  // 正面時角色左臂在畫面右方，鏡射後重新選擇來源。
  const j=s*(!f?-1:1)*(d>4?-1:1)>0?2:6;
- const [dark,base,light]=palette[look[j]];
- g.save();g.translate(104+dx+s*(side?4:f%2?17:21),94+dy);
- g.rotate((run?s*swing*(side?1.05:.56):0)-s*.22);
+ const [dark,base,light]=palette[look[1]];
+ g.save();g.translate(104+dx+s*(side?9:f%2?18:22),94+dy);
+ g.rotate((run?s*swing*(side ? .46:.24):0)-s*.22);
  g.scale(s*.89,.96);
  plate('#343247',-6,0,7,0,6,37,0,43,-7,37);
  plate(dark,-10,3,-6,-9,6,-10,13,3,8,12,-6,9);
@@ -272,15 +345,19 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  plate(base,-7,19,7,15,10,29,5,36,-7,33);
  plate(dark,-6,25,7,19,5,30,-4,32);
  plate(light,-6,28,6,26,6,30,-6,33);
- if(look[j]===2||gear[j])plate(light,7,15,16,gear[j]?0:9,10,27);
+ if(look[1]===2)plate(light,7,15,16,9,10,27);
+ mount(j)
  g.restore()
  }
  function head(){
- const h=look[0],y=[83,81,82][h]+dy;
- crop(0,0,0,208,0,208,y-16,137+dx,y-16,128+dx,y,82+dx,y,70,y-14,0,y-14);
+ const h=pilotId,y=[83,81,82][h]+dy;
+ // Mask the baked-in outer fins on front and rear views.
+ g.save();
+ if(f%4===0){path([85,20+dy,123,20+dy,124,45+dy,134,55+dy,136,90+dy,72,90+dy,74,55+dy,84,45+dy]);g.clip()}
+ crop(0,0,0,208,0,208,y-16,137+dx,y-16,128+dx,y,82+dx,y,70,y-14,0,y-14);g.restore();
  }
  function hair(){
- if(look[0]===1||f===4)return;
+ if(pilotId===1||f===4)return;
  const y=77+dy;
  if(!f)crop(0,81,y-6,126,y-6,134,y+32,121,y+54,87,y+54,77,y+26);
  else crop(0,0,y-9,91,y-9,86,y+9,75,y+22,41,y+44,0,y+44);
@@ -307,7 +384,7 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  if(back)wings();
  if(!f||f===4)arm(1);
  arm(-1);
- head();if(!f)hair();
+ head();if(!f)hair();headset();
  // 輔助模組固定在腰側，避開背髮。
  const u=look[5],r=7+gear[5];
  g.save();g.translate(104+(f%4?24:-22),124+dy);g.rotate(u*.45);
@@ -342,6 +419,11 @@ try{
  }));
  }
 }catch{saved=false}
+// Legacy slots 3 and 6 follow the torso. Slot 2 is now a separate arm module.
+function unifyBody(kit,skin){
+ for(const j of [3,6]){kit[j]=kit[1];skin[j]=skin[1]}
+}
+kits.forEach((kit,i)=>unifyBody(kit,wardrobe[i]));
 function saveBay(){
  try{localStorage.setItem(saveKey,JSON.stringify({kills:recovered,kits,wardrobe,mounts,protection}));saved=true}catch{saved=false}
 }
@@ -359,7 +441,7 @@ function specs(t,loadout=kitOf(t),pair=mounts[types.indexOf(t)]){
 function recoverPart(){
  if(dummyCount||recovered>=60)return;
  recovered++;saveBay();
- if(recovered%10===0){
+ if(recovered%10===0&&recovered!==40){
  $('salvage').textContent='已回收 · '+parts[recovered/10-1][3]+'　可至整備庫裝配';
  noticeUntil=elapsed+3;
  }
@@ -370,7 +452,7 @@ function drawBay(time){
  const step=time*runCadence*[11,10,9][types.indexOf(t)];
  ctx.clearRect(0,0,320,320);
  ctx.fillStyle='#55e8d528';ctx.beginPath();ctx.ellipse(160,284,92,17,0,0,Math.PI*2);ctx.fill();
- ctx.drawImage(dollFrame(t,dir,poseIndex(time,run,step),skin,kit,fitting.guard),0,run?0:Math.sin(time*3)*4,320,320)
+ ctx.drawImage(dollFrame(t,dir,poseIndex(time,run,step),skin,kit,fitting.guard,fitting.pair),0,run?0:Math.sin(time*3)*4,320,320)
 }
 function hangar(t){
  const i=types.indexOf(t),kit=kitOf(t).slice(),skin=wardrobe[i].slice();
@@ -392,7 +474,7 @@ function hangar(t){
  const labels=[...parts.map(a=>a[0]),'左手','右手','護甲','護盾','套裝'];
  const paths=['M2 14V8L7 3H17L22 8V14L17 21V12L12 15L7 12V21Z','M2 5L8 3L12 7L16 3L22 5L18 17L12 22L6 17Z','M4 5L13 2L19 8L14 13L19 19L12 22L6 14Z','M5 2H18L15 15L22 19V22H4L7 14Z','M1 3L11 9V22L4 14ZM23 3L13 9V22L20 14Z','M12 1L23 12L12 23L1 12ZM12 7L7 12L12 17L17 12Z','M20 5L11 2L5 8L10 13L5 19L12 22L18 14Z','M21 2L18 12L10 17L12 21L3 12L7 14L12 6Z','M3 2L6 12L14 17L12 21L21 12L17 14L12 6Z','M3 2L12 6L21 2L19 16L12 22L5 16Z','M12 2L22 6L20 16L12 23L4 16L2 6ZM12 6L7 9L12 19L17 9Z','M12 1L23 7L12 13L1 7ZM1 12L12 18L23 12V17L12 23L1 17Z'];
  const slots=[];
- [[0,1,2,7,3,9],[11,4,6,8,5,10]].forEach((list,col)=>{
+ [[0,1,2,7,9],[11,4,8,5,10]].forEach((list,col)=>{
  for(const j of list)slots[j]=button(box.querySelectorAll('aside')[col],'',()=>{
  selected=selected===j?-1:j;refresh();
  if(selected>=0)drawer.scrollIntoView({block:'nearest'})
@@ -414,7 +496,7 @@ function hangar(t){
  const locked=k===2&&j!==6&&recovered<10*(j+1);
  item(n,locked?'擊破 '+10*(j+1)+' 解鎖':['基礎性能',x,y][k],kit[j]===k,()=>{kit[j]=k;skin[j]=(i+k)%3},locked)
  });
- heading('獨立外觀 · 不影響性能');
+ heading(j===1?'整套外觀 · 軀幹與四肢同步':j===0?'頭裝配色 · 保留臉與髮型':'外掛造型 · 不影響性能');
  series.forEach((name,k)=>item(name,labels[j],skin[j]===k,()=>skin[j]=k))
  }else if(j<9){
  arsenal.forEach((w,k)=>item(w.weapon,kindName[w.kind]+' · 射程 '+Math.round(w.reach*(1+.1*kit[0]))+'<br>'+(k===4?'空手':'占用 '+pair.filter(id=>id===k).length+'/2'),pair[j-7]===k,()=>pair[j-7]=k))
@@ -432,6 +514,7 @@ function hangar(t){
  button(end,'取消',()=>chooseStage(t));
  button(end,'儲存套用',()=>{kits[i]=kit;wardrobe[i]=skin;mounts[i]=pair;protection[i]=guard;saveBay();chooseStage(t)}).className='active';
  function refresh(){
+ unifyBody(kit,skin);
  const v=specs(t,kit,pair);
  const m=packages.findIndex((_,k)=>match(k));
  slots.forEach((b,j)=>{
@@ -458,7 +541,7 @@ function chooseStage(t){
  menu('stage',t.name+' · 選擇關卡',[
  ['一般無限制關卡','持續迎敵、拾取經驗與升級',()=>reset(t,0)],
  ...[1,3,5].map(n=>['DPS 測試 · '+n+' 個木樁',n===1?'固定單一目標':'固定橫排　'+'◎　'.repeat(n).trim(),()=>reset(t,n)]),
- ['機娘整備庫','已改裝 '+kitOf(t).filter((n,j)=>n||wardrobe[types.indexOf(t)][j]!==types.indexOf(t)).length+' / 7　·　左右手武裝與換裝'+(saved?'':' · 僅本次有效')+'',()=>hangar(t)],
+ ['機娘整備庫','已改裝 '+[0,1,2,4,5].filter(j=>kitOf(t)[j]||wardrobe[types.indexOf(t)][j]!==types.indexOf(t)).length+' / 5　·　左右手武裝與換裝'+(saved?'':' · 僅本次有效')+'',()=>hangar(t)],
  ['返回選角','',choose],
  [defenseLabel(true),'木樁護盾 · 暫定每類各 30 點，僅吸收同類傷害',()=>{shieldMode=(shieldMode+1)%4;chooseStage(t)}],
  [defenseLabel(false),'木樁護甲 · 暫定同類減傷 25%，護盾先吸收',()=>{armorMode=(armorMode+1)%4;chooseStage(t)}]
