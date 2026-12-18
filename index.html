@@ -63,6 +63,9 @@ section:has(.unit){width:min(94vw,460px)}
 .fit button:nth-child(2){flex:2}
 @media(max-height:460px){.fit{position:static}}
 #salvage{position:fixed;top:23%;left:50%;transform:translateX(-50%);background:#10283aee;color:#ffcb81;padding:9px 15px;border-radius:12px;white-space:nowrap;pointer-events:none}
+.preset{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.preset:before{content:'套裝快換 · 外觀、左盾、右武器、護甲與護盾';grid-column:1/-1;font-size:12px;color:#bdd6ef}
+.bay .preset button{white-space:pre-line;font-size:12px}
 </style>
 <canvas id="field"></canvas>
 <header>
@@ -109,6 +112,15 @@ let type=types[1],effects=[];
 const arsenal=[...types,
  {kind:'physical',weapon:'折疊盾',damage:1.5,rate:.6,reach:95,color:'#6bbcff',style:'盾擊最近目標'},
  {kind:'physical',weapon:'空手拳擊',damage:1,rate:.4,reach:75,color:'#ffde89',style:'拳擊最近目標'}];
+// 六組裝備，保留原本 0–4 的武器編號。防具可獨立混搭。
+const packages=['熔光','星流','極光','裂鋼','獵隼','穿星'].map((name,n)=>{
+ const slot=n%3,kind=n<3?'beam':'physical';
+ const weapon=n<3?slot:slot+5;
+ if(n>=3)arsenal.push({...types[slot],kind,weapon:['旋刃鏢','追蹤飛彈','穿甲砲彈'][slot],color:['#ff9948','#ffce70','#ff8151'][slot]});
+ arsenal[weapon].slot=slot;
+ return {name,slot,kind,weapon,armor:[.25,.2,.15][slot],shield:[35,30,25][slot]}
+});
+const protection=types.map(()=>[-1,-1]);
 const mounts=types.map((_,i)=>[4,i]);
 const pairLabel=v=>v.hands.map(a=>(a.hand<0?'左 ':'右 ')+a.weapon.weapon).join('　');
 const previews=[];
@@ -213,8 +225,8 @@ const parts=[
 // 紙娃娃：共用 208px 腳底座標，依方向切換遮擋順序。
 const series=['赤焰','蒼翼','紫晶'],wardrobe=types.map((_,i)=>parts.map(()=>i));
 const framesByLook=new Map();
-function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t)){
- const key=look.join('')+'/'+gear.join('')+'/'+d+k;
+function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=protection[types.indexOf(t)]){
+ const key=guard.join(',')+'/'+look.join('')+'/'+gear.join('')+'/'+d+k;
  if(framesByLook.has(key))return framesByLook.get(key);
  const a=document.createElement('canvas');a.width=a.height=208;
  const g=a.getContext('2d'),f=Math.min(d,8-d),back=f<2,side=f===2,run=k>=4;
@@ -278,6 +290,11 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t)){
  const mid=104+(side?12:f===3?6:0);
  plate(shadow,mid-14,92,mid,86,mid+13,92,mid,112);
  plate(metal,mid-13,90,mid,95,mid+12,90,mid,105);
+ if(guard[0]>=0){
+ const set=packages[guard[0]],w=16-set.slot*2;
+ plate(set.kind==='beam'?'#24558c':'#693528',mid-w,89,mid,96,mid+w,89,mid+w-3,105,mid,114,mid-w+3,105);
+ plate(kindColor[set.kind],mid-w,90,mid,101,mid+w,90,mid,108)
+ }
  plate(lamp,mid,91,mid+5,98,mid,106,mid-5,98);
  g.restore();
  if(back)wings();
@@ -288,6 +305,7 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t)){
  const u=look[5],r=7+gear[5];
  g.save();g.translate(104+(f%4?24:-22),124+dy);g.rotate(u*.45);
  plate(palette[u][0],0,-r,r,0,0,r,-r,0);
+ if(guard[1]>=0)plate(kindColor[packages[guard[1]].kind],0,-r-3,r+3,0,0,r+3,-r-3,0);
  plate(palette[u][2],0,-r+2,r-2,0,0,r-2,2-r,0);g.restore();
  if(framesByLook.size>=144)framesByLook.delete(framesByLook.keys().next().value);
  framesByLook.set(key,a);return a
@@ -307,6 +325,8 @@ try{
  const v=data.kits?.[i]?.[j];
  if(v===1||v===2&&(j===6||recovered>=10*(j+1)))kit[j]=v;
  if(j===6){
+ const savedGuard=data.protection?.[i];
+ if(Array.isArray(savedGuard)&&savedGuard.length===2&&savedGuard.every(n=>Number.isInteger(n)&&n>=-1&&n<6))protection[i]=savedGuard.slice();
  const pair=data.mounts?.[i];
  if(Array.isArray(pair)&&pair.length===2&&pair.every(id=>Number.isInteger(id)&&arsenal[id]))mounts[i]=pair.slice();
  else mounts[i]=[4,(i+kit[6])%3];
@@ -316,12 +336,12 @@ try{
  }
 }catch{saved=false}
 function saveBay(){
- try{localStorage.setItem(saveKey,JSON.stringify({kills:recovered,kits,wardrobe,mounts}));saved=true}catch{saved=false}
+ try{localStorage.setItem(saveKey,JSON.stringify({kills:recovered,kits,wardrobe,mounts,protection}));saved=true}catch{saved=false}
 }
 function kitOf(t){return kits[types.indexOf(t)]}
 function specs(t,loadout=kitOf(t),pair=mounts[types.indexOf(t)]){
  const [head,body,left,legs,pack,aux]=loadout;
- const dual=pair.every(id=>id<3);
+ const dual=pair.every(id=>arsenal[id].slot!==undefined);
  const hands=pair.map((id,i)=>{
  const weapon=arsenal[id];
  return {weapon,hand:i?1:-1,damage:weapon.damage*(dual ? .65 : 1),rate:weapon.rate,reach:Math.round(weapon.reach*(1+.1*head)),cool:0}
@@ -343,15 +363,15 @@ function drawBay(time){
  const step=time*runCadence*[11,10,9][types.indexOf(t)];
  ctx.clearRect(0,0,320,320);
  ctx.fillStyle='#55e8d528';ctx.beginPath();ctx.ellipse(160,284,92,17,0,0,Math.PI*2);ctx.fill();
- ctx.drawImage(dollFrame(t,dir,poseIndex(time,run,step),skin,kit),0,run?0:Math.sin(time*3)*4,320,320)
+ ctx.drawImage(dollFrame(t,dir,poseIndex(time,run,step),skin,kit,fitting.guard),0,run?0:Math.sin(time*3)*4,320,320)
 }
 function hangar(t){
  const i=types.indexOf(t),kit=kitOf(t).slice(),skin=wardrobe[i].slice();
  menu('bay',t.name+' · 整備庫',[]);
  const box=$('options');box.className='bay';
  box.innerHTML='<div class="fit"><canvas width="320" height="320"></canvas><div><b></b><div class="controls"><button aria-label="向左旋轉">◀</button><button></button><button aria-label="向右旋轉">▶</button></div><div class="stats"></div></div></div><div class="tip">切換性能零件及外觀</div><div class="tip">獨立換外觀</div>';
- const pair=mounts[i].slice();
- fitting={ctx:box.querySelector('canvas').getContext('2d'),t,dir:4,run:false,skin,kit,pair};
+ const pair=mounts[i].slice(),guard=protection[i].slice();
+ fitting={ctx:box.querySelector('canvas').getContext('2d'),t,dir:4,run:false,skin,kit,pair,guard};
  const controls=box.querySelectorAll('button');
  controls.forEach((b,n)=>b.onclick=()=>{
  if(n===1)fitting.run=!fitting.run;else fitting.dir=(fitting.dir+n+7)%8;
@@ -363,17 +383,31 @@ function hangar(t){
  const dock=document.createElement('div');dock.className='dock';
  box.insertBefore(dock,box.querySelector('.tip'));
  const switches=pair.map((_,n)=>button(dock,'',()=>{pair[n]=(pair[n]+1)%arsenal.length;refresh()}));
+ const preset=document.createElement('div');preset.className='preset';
+ dock.before(preset);
+ for(const [n,set] of packages.entries()){
+ const b=button(preset,series[set.slot]+' · '+kindName[set.kind]+'\n'+set.name+'／'+arsenal[set.weapon].weapon,()=>{
+ skin.fill(set.slot);pair.splice(0,2,3,set.weapon);guard.fill(n);refresh()
+ });
+ b.style.color=kindColor[set.kind]
+ }
+ const adjust=guard.map((_,j)=>button(dock,'',()=>{guard[j]=(guard[j]+2)%7-1;refresh()}));
  const info=document.createElement('div');dock.append(info);
  const rows=parts.map((part,j)=>[
  button(box,'',()=>{kit[j]=(kit[j]+1)%(j===6||recovered>=10*(j+1)?3:2);skin[j]=(i+kit[j])%3;refresh()}),
  button(box,'',()=>{skin[j]=(skin[j]+1)%3;refresh()})
  ]);
  const end=document.createElement('div');end.className='controls';box.append(end);
- button(end,'恢復原裝',()=>{kit.fill(0);skin.fill(i);pair.splice(0,2,4,i);refresh()});
+ button(end,'恢復原裝',()=>{kit.fill(0);guard.fill(-1);skin.fill(i);pair.splice(0,2,4,i);refresh()});
  button(end,'取消',()=>chooseStage(t));
- button(end,'儲存套用',()=>{kits[i]=kit;wardrobe[i]=skin;mounts[i]=pair;saveBay();chooseStage(t)}).className='active';
+ button(end,'儲存套用',()=>{kits[i]=kit;wardrobe[i]=skin;mounts[i]=pair;protection[i]=guard;saveBay();chooseStage(t)}).className='active';
  function refresh(){
  const v=specs(t,kit,pair);
+ adjust.forEach((b,j)=>{
+ const set=packages[guard[j]];
+ b.textContent=(j?'盾':'甲')+' · '+(set?set.name+kindName[set.kind]+' '+(j?set.shield:Math.round(set.armor*100)+'%'):'未裝備')+' ↻';
+ b.style.color=set?kindColor[set.kind]:white
+ });
  switches.forEach((b,n)=>{
  const a=v.hands[n],id=pair[n];
  b.style.borderColor=a.weapon.color;
@@ -409,7 +443,10 @@ function reset(t=type,count=0){
  $('hint').innerHTML=count?'點護盾或護甲切換，切換與重置會補滿護盾並清零<br>傷害與 DPS 僅計扣血量 · 光束藍色／物理橘色':battleHint;
  type=t;effects=[];previews.length=0;
  p={x:0,y:0,stride:0,running:false,facing:4,lean:{x:0,y:0},hp:100,inv:0,lv:1,xp:0,need:4,speed:t.speed,rockets:0,range:120};
- Object.assign(p,defenses(),specs(t));p.maxHp=p.hp;noticeUntil=0;
+ Object.assign(p,defenses(),specs(t));
+ const [armor,shield]=protection[types.indexOf(t)].map(n=>packages[n]);
+ if(armor)p.armor[armor.kind]=armor.armor;
+ if(shield)p.shield[shield.kind]=shield.shield;p.maxHp=p.hp;noticeUntil=0;
  $('resetStats').hidden=!count;
  for(const id of ['shieldToggle','armorToggle','absorb'])$(id).hidden=!count;
  $('playerGuard').hidden=!!count;
@@ -657,7 +694,7 @@ function strike(e,damage,source){
 
  const angle=source?Math.atan2(source.dy,source.dx):Math.atan2(e.y-p.y,e.x-p.x);
 
- const force=source?.rocket?26:weapon===types[0]?34:weapon===types[1]?12:weapon===arsenal[3]?48:weapon===arsenal[4]?18:42;
+ const force=source?.rocket?26:weapon.slot===0?34:weapon.slot===1?12:weapon===arsenal[3]?48:weapon===arsenal[4]?18:42;
  e.pushX=Math.cos(angle)*force;e.pushY=Math.sin(angle)*force;
  if(absorbed>0)flashShield(e,Math.cos(angle),Math.sin(angle),weapon.kind);
  e.hitColor=kindColor[weapon.kind];
@@ -683,8 +720,7 @@ function sweep(target,arm){
  const dx=Math.cos(angle),dy=Math.sin(angle);
  const hits=enemies.filter(e=>e.hp>0&&touchesSweep(e,dx,dy,arm.reach));
  if(!hits.length)return false;
- const fx=emitAttack(arm,angle);
- for(const e of hits)strike(e,arm.damage,fx);
+ launchWave(arm,angle,hits);
 
  return true;
 }
@@ -733,9 +769,48 @@ function fireRail(arm){
  hits=group;nearest=first;error=spread;heading=angle;
  }
  if(!hits.length)return false;
- const fx=emitAttack(arm,heading);
- for(const {e} of hits)strike(e,arm.damage,fx);
+ launchWave(arm,heading,hits.map(t=>t.e));
  return true;
+}
+// 扇形與貫穿保留發射時的預判名單，依波前到達距離逐一結算。
+function launchWave(arm,angle,hits){
+ const dx=Math.cos(angle),dy=Math.sin(angle);
+ const pending=hits.map(e=>{
+ const x=e.x-p.x,y=e.y-p.y;
+ return {e,d:Math.min(arm.reach,Math.max(0,(arm.weapon.slot===0?Math.hypot(x,y):x*dx+y*dy)-enemyRadius))}
+ });
+ shots.push({...arm,x:p.x,y:p.y,angle,dx,dy,pending,travel:32,speed:(arm.reach-32)/(arm.weapon.slot===0 ? .28:.4)})
+}
+function advanceWave(s,dt){
+ s.travel=Math.min(s.reach,s.travel+dt*s.speed);
+ s.pending=s.pending.filter(({e,d})=>{
+ if(e.hp<=0||!enemies.includes(e))return false;
+ if(d>s.travel)return true;
+ strike(e,s.damage,s);return false
+ });
+ return s.travel<s.reach
+}
+function drawWave(s){
+ c.save();c.translate(s.x,s.y*depth);c.scale(1,depth);c.rotate(s.angle);
+ attackGuide(s.weapon,32,s.reach,0,false);
+ const r=s.travel;
+ c.translate(r,s.hand*5);
+ c.shadowBlur=12;c.shadowColor=s.weapon.color;
+ if(s.weapon.kind==='physical'){
+ if(s.weapon.slot===0){
+ c.rotate(s.travel*.09);for(let j=0;j<3;j++){c.rotate(tau/3);poly('#ffb55c',0,-4,17,-6,23,6,8,2,0,6)}
+ circle(0,0,5,white)
+ }else{
+ poly('#ff8734',-Math.min(76,r-25),0,-9,-6,-9,6);
+ poly('#ffcf83',-13,-6,5,-6,17,0,5,6,-13,6);poly(white,-8,-2,14,0,-8,2)
+ }
+ }else if(s.weapon.slot===0){
+ c.translate(-r,0);c.beginPath();c.arc(0,0,r,-halfArc,halfArc);
+ c.lineWidth=10;c.strokeStyle=s.weapon.color;c.stroke();c.lineWidth=3;c.strokeStyle=white;c.stroke()
+ }else{
+ c.fillStyle=s.weapon.color;c.fillRect(32-r,-7,r-32,14);c.fillStyle=white;c.fillRect(32-r,-2,r-32,4);circle(0,0,9,white)
+ }
+ c.restore()
 }
 function fireOrbs(arm){
  let count=0;
@@ -762,10 +837,10 @@ function emitAttack({weapon,hand,reach},angle){
 function autoAttack(arm){
  const target=enemies.find(e=>e.hp>0);
  if(!target)return false;
- if(arm.weapon===types[0])return sweep(target,arm);
- if(arm.weapon===types[2])return fireRail(arm);
+ if(arm.weapon.slot===0)return sweep(target,arm);
+ if(arm.weapon.slot===2)return fireRail(arm);
  if(dist(target,p)>arm.reach)return false;
- if(arm.weapon===types[1])return fireOrbs(arm);
+ if(arm.weapon.slot===1)return fireOrbs(arm);
  const angle=Math.atan2(target.y-p.y,target.x-p.x);
  const fx=emitAttack(arm,angle);
  fx.distance=dist(target,p);
@@ -775,7 +850,7 @@ function autoAttack(arm){
 function advanceOrb(s,dt){
  if(s.target.hp<=0||(s.life-=dt)<=0)return false;
  aim(s,s.target);
- const step=dt*680;
+ const step=dt*(s.weapon.kind==="physical"?510:680);
  if(dist(s,s.target)<=enemyRadius+step){
  strike(s.target,s.damage,s);
  return false;
@@ -813,6 +888,7 @@ function update(dt){
  if(missile<=0&&p.rockets){for(let i=0;i<p.rockets;i++)fire(enemies[i%enemies.length],true);missile=1.45}
  }
  shots=shots.filter(s=>{
+ if(s.pending)return advanceWave(s,dt);
  if(!s.rocket)return advanceOrb(s,dt);
  if(s.target.hp>0)aim(s,s.target);
  const step=dt*310;s.x+=s.dx*step;s.y+=s.dy*step;
@@ -863,11 +939,11 @@ function attackGuide(t,start,end,age,preview){
  c.lineWidth=preview?1.4:2.2;c.lineCap='round';
  c.setLineDash(preview?[3,3]:[8,6]);
  c.beginPath();
- if(t===types[0]){
+ if(t.slot===0){
  c.arc(0,0,end,-halfArc,halfArc);
  c.arc(0,0,preview?23:48,halfArc,-halfArc,true);
  c.closePath();
- }else if(t===types[2]){
+ }else if(t.slot===2){
  c.rect(start,-railRadius,end-start,railRadius*2);
  }else if(end>start){
  // Individual aim lines, not a piercing damage area.
@@ -898,7 +974,7 @@ function burst(t,{angle,age,hand,reach,distance},preview=false){
  c.rotate(hand*.42);poly(white,-18,0,0,-4,4,-15,6,-3,18,0,6,3,4,15,0,4);
  c.restore();return
  }
- if(t===types[1]){
+ if(t.slot===1){
  if(age>=.42)return;
  for(const offset of [-.81,0,.81]){
  c.save();c.rotate(angle+offset);attackGuide(t,28,80,age,true);
@@ -906,7 +982,7 @@ function burst(t,{angle,age,hand,reach,distance},preview=false){
  }
  return;
  }
- const blade=t===types[0],rail=t===types[2];
+ const blade=t.slot===0,rail=t.slot===2;
  const u=age/(blade ? .34 : rail ? .32 : .2);
  if(age>=.42)return;
  // Keep a constant visible gap after projecting the beam onto the ground.
@@ -959,7 +1035,7 @@ function burst(t,{angle,age,hand,reach,distance},preview=false){
 }
 function exhaust(t,time,x,y,power,preview){
  if(power<.025)return;
- const blade=t===types[0],rail=t===types[2];
+ const blade=t.slot===0,rail=t.slot===2;
  c.save();
  // Local +X points opposite the direction of travel.
  c.rotate(Math.atan2(-y,-x));
@@ -1003,7 +1079,7 @@ function exhaust(t,time,x,y,power,preview){
  c.restore();
 }
 function pilot(t=type,time=elapsed,preview=false,lean=p.lean){
- const blade=t===types[0],rail=t===types[2],light=t.color;
+ const blade=t.slot===0,rail=t.slot===2,light=t.color;
  const {x,y}=lean,power=Math.hypot(x,y);
  const running=preview?power>.1:p.running;
  const dir=preview?(running?direction8(x,y):4):p.facing;
@@ -1116,12 +1192,12 @@ function drawImpacts(){
  const u=age/.24;
  c.save();c.rotate(angle);c.globalAlpha=1-u;
  c.shadowColor=hit.weapon.color;c.shadowBlur=8;c.fillStyle=hit.weapon.color;
- if(hit.weapon===types[0]){
+ if(hit.weapon.slot===0){
  for(const side of [-1,1]){
  c.save();c.rotate(side*.86);const r=15+26*u;
  poly(hit.weapon.color,-r,0,0,-5,r,0,0,5);poly(white,-r,0,0,-2,r,0,0,2);c.restore();
  }
- }else if(hit.weapon===types[1]){
+ }else if(hit.weapon.slot===1){
  circle(0,0,5+16*u,mint,2);
  for(let j=0;j<7;j++){
  c.rotate(tau/7);c.fillRect(5+18*u,0,9*(1-u),2);
@@ -1261,11 +1337,15 @@ function render(){
  circle(0,1,7,'#150e27');c.shadowColor=kindColor[e.kind];c.shadowBlur=10;circle(0,1,5,kindColor[e.kind]);circle(0,1,2,white);c.restore();
  }
  for(const s of shots){
+ if(s.pending){drawWave(s);continue}
  if(!s.rocket){
  const angle=Math.atan2(s.dy,s.dx);
  c.save();c.translate(s.x,s.y*depth);c.scale(1,depth);c.rotate(angle);
  attackGuide(s.weapon,0,dist(s,s.target),0,false);c.restore();
- energyOrb(s.x,s.y*depth,Math.atan2(s.dy*depth,s.dx));
+ if(s.weapon.kind==='physical'){
+ c.save();c.translate(s.x,s.y*depth);c.rotate(Math.atan2(s.dy*depth,s.dx));
+ poly('#ff8f32',-22,0,-5,-4,-5,4);poly('#c6d5df',-9,-4,5,-4,10,0,5,4,-9,4);poly('#fc5836',4,-4,11,0,4,4);c.restore()
+ }else energyOrb(s.x,s.y*depth,Math.atan2(s.dy*depth,s.dx));
  continue;
  }
  if(Math.hypot(s.x-p.x,(s.y-p.y)*depth)<56)continue;
