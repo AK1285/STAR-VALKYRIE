@@ -247,7 +247,7 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  const pilotId=types.indexOf(t);
  const key=pilotId+":"+pair.join("")+":"+guard.join(',')+'/'+look.join('')+'/'+gear.join('')+'/'+d+k;
  if(framesByLook.has(key))return framesByLook.get(key);
- const a=document.createElement('canvas');const hd=pilotId===1?2:1;a.width=a.height=208*hd;
+ const a=document.createElement('canvas');const hd=2;a.width=a.height=208*hd;
  const g=a.getContext('2d'),f=Math.min(d,8-d),back=f<2,side=f===2,run=k>=4;
  g.scale(hd,hd);g.imageSmoothingQuality="high";
  if(d>4){g.translate(208,0);g.scale(-1,1)}
@@ -256,7 +256,7 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  function path(x){g.beginPath();for(let i=0;i<x.length;i+=2)g.lineTo(x[i],x[i+1]);g.closePath()}
  function plate(c,...x){
  path(x);g.fillStyle=c;
- if(hd===2&&x.length>=8){
+ if(x.length>=8){
  const ys=x.filter((_,i)=>i%2),top=Math.min(...ys),bottom=Math.max(...ys);
  if(bottom-top>7){
  const coat=g.createLinearGradient(0,top,0,bottom);
@@ -289,7 +289,7 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  plate(dark,4,4,32,-6,len,36,26,20,12,23);
  plate(base,16,3,32,-5,len-4,31,35,16);
  plate(glow,35,11,len-7,27,37,18);
- if(hd===2){
+ {
  plate('#263852',15,6,29,3,34,13,24,12);
  for(let j=0;j<3;j++){g.fillStyle=glow;g.fillRect(22+j*3,6,1.5,4)}
  plate('#efffff',33,0,len-8,26,39,9)
@@ -352,7 +352,7 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  plate(dark,-7,-10,7,-20,10,4,1,14,-7,7);
  plate(base,-6,-7,8,-height,10,-8,3,5,-5,4);
  plate(light,-3,-5,5,-height+9,3,-4,0,1);
- if(hd===2){
+ {
  for(const [r,color] of [[5,dark],[3.8,base],[2.9,'#162641'],[1.8,light],[.8,'white']]){
  g.beginPath();g.arc(2,5,r,0,Math.PI*2);g.fillStyle=color;g.fill()
  }
@@ -412,7 +412,7 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  plate(kindColor[set.kind],mid-w,90,mid,101,mid+w,90,mid,108)
  }
  plate(lamp,mid,91,mid+5,98,mid,106,mid-5,98);
- if(hd===2){
+ {
  for(const s of [-1,1]){
  g.save();g.translate(mid,98);g.scale(s,1);
  plate('#223451',4,-2,12,-6,10,0,6,3);
@@ -432,7 +432,7 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  plate(palette[u][0],0,-r,r,0,0,r,-r,0);
  if(guard[1]>=0)plate(kindColor[packages[guard[1]].kind],0,-r-3,r+3,0,0,r+3,-r-3,0);
  plate(palette[u][2],0,-r+2,r-2,0,0,r-2,2-r,0);g.restore();
- if(framesByLook.size>=144)framesByLook.delete(framesByLook.keys().next().value);
+ if(framesByLook.size>=72)framesByLook.delete(framesByLook.keys().next().value);
  framesByLook.set(key,a);return a
 }
 function poseIndex(time,running,step){
@@ -756,7 +756,7 @@ function buildFacingFrames(){
  scratch.width=scratch.height=1254;
  const g=scratch.getContext('2d',{willReadFrequently:true});
  types.forEach((t,i)=>{
- const frames=Array.from({length:8},()=>[]);
+ const frames=Array.from({length:5},()=>[]);
  for(let j=i*2;j<i*2+2;j++){
  const sheet=$('atlas'+j),[ys,...rows]=cuts[j];
  g.clearRect(0,0,1254,1254);g.drawImage(sheet,0,0);
@@ -779,14 +779,14 @@ function buildFacingFrames(){
  const pivot=sum/count;
  // Keep the head steady throughout the run, independent of boot height.
  const anchor=j%2 ? crown+280 : foot;
- for(const dir of new Set([4-col,(4+col)%8])){
- const frame=document.createElement('canvas');const res=i===1?2:1;frame.width=frame.height=208*res;
+ // dollFrame mirrors the five source directions.
+ const dir=4-col;
+ const frame=document.createElement('canvas');const res=2;frame.width=frame.height=208*res;
  const ctx=frame.getContext('2d');
- ctx.scale(res,res);ctx.translate(104,187);ctx.scale(dir>4?-.54:.54,.54);
+ ctx.scale(res,res);ctx.translate(104,187);ctx.scale(.54,.54);
  ctx.imageSmoothingQuality='high';
  ctx.drawImage(sheet,left,top,right-left,bottom-top,left-pivot,top-anchor,right-left,bottom-top);
  frames[dir].push(frame);
- }
  }
  }
  }
@@ -803,14 +803,14 @@ function move(dt){
  let x=held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),y=held('KeyS','ArrowDown')-held('KeyW','ArrowUp');
  if(stick){x=stick.dx/44;y=stick.dy/44}
  if(Math.hypot(x,y)<.08){x=0;y=0}
- else if(type===types[1]){
+ else{
  const target=Math.atan2(x,-y)*4/Math.PI;
  const angle=p.turnAngle??p.facing;
  const delta=((target-angle+12)%8)-4;
  const limit=dt*24;
  p.turnAngle=(angle+Math.max(-limit,Math.min(limit,delta))+8)%8;
  if(Math.abs((p.turnAngle-p.facing+12)%8-4)>.58)p.facing=Math.round(p.turnAngle)%8;
- }else p.facing=direction8(x,y);
+ }
  const norm=Math.max(1,Math.hypot(x,y));
  const step=p.speed*(p.slow>elapsed ? .7 : 1)*dt/norm;
  // Smooth the visual bank without adding inertia to the controls.
