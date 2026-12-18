@@ -79,7 +79,7 @@ section:has(.bay) h1{font-size:20px;margin:4px}
 <div class="row"><strong>STAR <span>VALKYRIE</span></strong><time id="clock">00:00</time><b id="score">擊破 0</b><button id="pause" aria-label="暫停">Ⅱ</button></div>
 <div class="row stats"><span id="life"></span><div class="track"><i id="hp"></i></div><b id="level"></b><div class="track"><i id="xp"></i></div></div>
 <div class="damage"><span id="dpsLabel">DPS</span><b id="dps">0.0</b><small id="windowLabel">近 5 秒平均傷害／秒</small><b id="totalDamage" hidden style="margin-left:auto"></b><button id="resetStats" hidden aria-label="重置木樁傷害統計">重置</button></div><div id="defenseRow"><div id="playerGuard"></div><button id="shieldToggle" hidden></button><button id="armorToggle" hidden></button><b id="absorb" hidden></b></div>
-</header>
+<div id="bossHud" hidden style="color:#ffd4bd;text-align:center;font:bold 12px/1.45 system-ui;background:#461826;border-left:3px solid #ff5566;margin-top:4px"></div></header>
 <footer id="hint">拖曳搖桿 或 WASD／方向鍵移動　·　自動射擊<br>靠近綠色晶體拾取經驗　·　Esc 暫停</footer>
 <div id="salvage" hidden></div>
 <div id="veil" hidden><section><small>STAR VALKYRIE</small><h1 id="title"></h1><div id="options"></div><p id="liveHint" hidden>若秒數停住、無法點選，請改用 Safari 開啟遊戲網址。<br>運行時間 <b id="liveTime">0</b> 秒</p></section></div>
@@ -548,7 +548,7 @@ function chooseStage(t){
  ]);
 }
 function reset(t=type,count=0){
- dummyCount=count;
+ dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
  $('hint').innerHTML=count?'點護盾或護甲切換，切換與重置會補滿護盾並清零<br>傷害與 DPS 僅計扣血量 · 光束藍色／物理橘色':battleHint;
  type=t;effects=[];previews.length=0;
  p={x:0,y:0,stride:0,running:false,facing:4,lean:{x:0,y:0},hp:100,inv:0,lv:1,xp:0,need:4,speed:t.speed,rockets:0,range:120};
@@ -576,6 +576,7 @@ function reset(t=type,count=0){
 }
 function resume(){mode='play';$('veil').hidden=true;last=performance.now()}
 function menu(state,title,choices){
+ $('bossHud').hidden=true;
  $('options').className='';$('salvage').hidden=true;
  $('liveHint').hidden=state!=='choose';mode=state;keys.clear();stick=null;$('title').textContent=title;$('veil').hidden=false;
  $('options').replaceChildren(...choices.map(([name,desc,action])=>{
@@ -791,6 +792,7 @@ function updateDps(){
 function strike(e,damage,source){
  if(e.hp<=0)return;
  const weapon=source?.rocket?missileWeapon:source?.weapon||p.weapon;
+ if(e.boss)damage*=(weapon.kind===e.weak?1.6:.45)*(elapsed<e.open?2:1);
  const {amount,absorbed}=resolveDamage(e,damage,weapon.kind);
  if(e.dummy)absorbedTotal+=absorbed;
  damageTotal+=amount;
@@ -809,7 +811,7 @@ function strike(e,damage,source){
  e.hitColor=kindColor[weapon.kind];
  impacts.push({x:e.x,y:e.y,weapon,hand:source?.hand||0,age:0,angle,damage:amount,absorbed,dead:e.hp<=0,seed:Math.random()*tau});
  if(impacts.length>128)impacts.shift();
- if(e.hp<=0){kills++;recoverPart();gems.push({x:e.x,y:e.y})}
+ if(e.hp<=0){if(e.boss)announceBoss("BOSS 擊破　"+e.name);kills++;recoverPart();gems.push({x:e.x,y:e.y})}
 }
 const halfArc=Math.PI/24, enemyRadius=15;
 // Distance from the enemy center to the nearest point of the filled sector.
@@ -967,19 +969,144 @@ function advanceOrb(s,dt){
  s.x+=s.dx*step;s.y+=s.dy*step;
  return true;
 }
+// BOSS 試算：每分鐘獨立生成，弱點倍率、再生與攻擊數值可調。
+const bossModels=[
+ {name:'鐵壁巨神',weak:'beam',kind:'physical',skill:'震地衝擊',power:24,speed:68},
+ {name:'稜鏡女皇',weak:'physical',kind:'beam',skill:'三叉光炮',power:20,speed:56}
+];
+let nextBoss=60,bossNotice='',bossNoticeEnd=0;
+function announceBoss(msg){
+ bossNotice=msg;bossNoticeEnd=elapsed+2.8
+}
+function spawnBoss(){
+ const wave=nextBoss/60,model=bossModels[(wave-1)%2],hp=210+45*(wave-1);
+ const e={...defenses(),...model,boss:true,wave,born:nextBoss,stacks:0,hp,maxHp:hp,flash:0,
+ x:p.x+(wave%2?1:-1)*Math.min(110,w*.24),y:p.y-218,ready:nextBoss+3,open:0,cast:null};
+ enemies.push(e);nextBoss+=60;
+ announceBoss('BOSS 降臨  /  '+e.name+'　弱 '+kindName[e.weak])
+}
+function bossStacks(age){return Math.max(0,Math.min(10,Math.floor((age+1e-7-30)/10)+1))}
+function inBossZone(a){
+ if(a.kind==='physical')return dist(a,p)<=92;
+ const x=p.x-a.x,y=p.y-a.y;
+ return a.angles.some(v=>{
+ const along=x*Math.cos(v)+y*Math.sin(v);
+ return along>=0&&along<=a.length&&Math.abs(y*Math.cos(v)-x*Math.sin(v))<=23
+ })
+}
+function hurtPlayer(e,raw){
+ const hit=resolveDamage(p,raw,e.kind);
+ if(hit.absorbed>0)flashShield(p,e.dx,e.dy,e.kind);
+ p.inv=.8;
+ if(p.hp<=0)menu('dead','機體停機',[['重新出擊',Math.floor(elapsed)+' 秒　擊破 '+kills+' 架',()=>reset()],['重新選擇機型','',choose]])
+}
+function tickBoss(e,dt){
+ const age=elapsed-e.born,stacks=bossStacks(age),mult=1+stacks/10;
+ if(stacks!==e.stacks){e.stacks=stacks;e.buffAt=elapsed}
+ const d=dist(e,p);
+ if(age<1.2)return;
+ if(e.cast){
+ const a=e.cast;
+ if(!a.fired&&elapsed>=a.at){
+ a.fired=true;e.open=elapsed+2.1;e.ready=elapsed+3.6;
+ if(p.inv<=0&&inBossZone(a))hurtPlayer(e,e.power*mult)
+ }
+ if(elapsed>a.at+.32)e.cast=null;
+ return
+ }
+ if(elapsed<e.open)return;
+ e.hp=Math.min(e.maxHp,e.hp+dt*1.2);
+ const step=Math.min(Math.max(0,d-48),dt*e.speed*mult);
+ e.x+=e.dx*step;e.y+=e.dy*step;
+ if(elapsed>=e.ready&&d<430){
+ const angle=Math.atan2(e.dy,e.dx),slam=e.kind==='physical';
+ e.cast={kind:e.kind,x:slam?p.x:e.x,y:slam?p.y:e.y,at:elapsed+1.05,
+ angles:[angle-.42,angle,angle+.42],length:540,fired:false}
+ }
+ if(d<44&&p.inv<=0)hurtPlayer(e,p.contact*1.4*mult)
+}
+function bossZone(e){
+ const a=e.cast,age=elapsed-e.born;
+ c.save();c.scale(1,depth);
+ if(age<1.5){
+ c.translate(e.x,e.y);c.globalAlpha=1-age/1.5;
+ for(let i=0;i<3;i++)circle(0,0,40+(age*120+i*45)%140,'#ff576c',5);
+ c.fillStyle='#ff345344';c.fillRect(-32,-420,64,420)
+ }else if(a){
+ c.translate(a.x,a.y);
+ const color=kindColor[a.kind];
+ c.fillStyle=a.fired?color:color+'40';c.strokeStyle=a.fired?white:color;c.lineWidth=3;
+ if(a.fired){c.globalAlpha=Math.max(0,1-(elapsed-a.at)/.32);c.shadowColor=color;c.shadowBlur=18}
+ if(a.kind==='physical'){
+ circle(0,0,92,c.fillStyle);circle(0,0,92,c.strokeStyle,3);
+ circle(0,0,Math.max(1,92*(1-(a.at-elapsed)/1.05)),white,2)
+ }else for(const angle of a.angles){
+ c.save();c.rotate(angle);c.fillRect(0,-23,a.length,46);c.strokeRect(0,-23,a.length,46);
+ c.fillStyle=white;c.fillRect(0,-2,a.fired?a.length:a.length*(1-(a.at-elapsed)/1.05),4);c.restore()
+ }
+ }
+ c.restore()
+}
+function drawBoss(e,y){
+ const open=e.open>elapsed,core=kindColor[e.weak],heavy=e.kind==='physical';
+ c.save();c.translate(e.x,y);
+ c.save();c.scale(1,depth);circle(0,0,44,'#080616aa');circle(0,0,46,'#ff5869',2);c.restore();
+ c.translate(0,-43+Math.sin(elapsed*3)*2);
+ for(const sign of [-1,1]){
+ c.save();c.scale(sign,1);
+ const accent=heavy?'#cb5536':'#8560d6';
+ poly('#151930',0,-24,36,-34,52,-4,26,33,0,20);
+ poly(accent,5,-24,32,-32,39,-12,24,-3);
+ if(heavy){
+ poly('#544761',22,-16,46,-28,61,-12,57,17,36,29,25,14);
+ poly('#dd7442',25,-15,46,-24,56,-11,36,-3);
+ for(let n=0;n<3;n++)poly('#ffc480',34,2+n*6,53,-6+n*6,52,-3+n*6,34,5+n*6)
+ }else for(let n=0;n<3;n++){
+ c.rotate(.45);poly('#a688ff',25,-12,55,-54,43,-5,30,9);poly('#532581',30,-8,50,-42,38,-3)
+ }
+ poly('#a3aec9',3,20,27,12,17,34,5,37);c.restore()
+ }
+ circle(0,0,23,'#120f27');circle(0,0,21,core,2);
+ c.shadowBlur=open?26:10;c.shadowColor=core;
+ circle(0,0,open?16:9,e.flash>0?white:core);
+ circle(0,0,open?23+Math.sin(elapsed*12)*4:14,white,2);
+ c.shadowBlur=0;c.font='bold 13px system-ui';c.textAlign='center';
+ c.fillStyle='#080c1eee';c.fillRect(-58,-66,116,25);
+ c.fillStyle=core;c.fillText((open?'核心暴露':'弱 '+kindName[e.weak])+'  ↑'+e.stacks,-0,-51);
+ c.fillStyle='#462338';c.fillRect(-55,-46,110,4);
+ c.fillStyle='#ff5668';c.fillRect(-55,-46,110*e.hp/e.maxHp,4);
+ if(elapsed-e.buffAt<1){c.globalAlpha=1-(elapsed-e.buffAt);circle(0,0,46+35*(elapsed-e.buffAt),'#ffbb44',4)}
+ c.restore()
+}
+function bossHud(){
+ const list=enemies.filter(e=>e.boss&&e.hp>0);
+ const e=list[0],panel=$('bossHud');
+ panel.hidden=mode!=='play'||dummyCount||(!e&&elapsed<nextBoss-5&&elapsed>=bossNoticeEnd);
+ if(panel.hidden)return;
+ const notice=elapsed>=nextBoss-5?'⚠ BOSS 接近　'+Math.ceil(nextBoss-elapsed)+' 秒':elapsed<bossNoticeEnd?bossNotice:'';
+ let text=notice;
+ if(e){
+ const state=e.cast&&!e.cast.fired?'⚠ '+e.skill:e.open>elapsed?'核心暴露 ×2':e.cast?'蓄能中':'再生中';
+ const left=e.stacks===10?'滿層':Math.ceil(e.born+30+10*e.stacks-elapsed)+' 秒後強化';
+ text+=(notice?'<br>':'')+'BOSS '+e.wave+' · '+e.name+'　'+Math.ceil(e.hp)+' / '+e.maxHp+(list.length>1?'　共 '+list.length+' 體':'')+
+ '<br><span style="color:'+kindColor[e.weak]+'">弱 '+kindName[e.weak]+'</span>　'+state+'　↑'+e.stacks+'/10 · '+left
+ }
+ if(panel.dataset.text!==text){panel.dataset.text=text;panel.innerHTML=text}
+}
 function update(dt){
  for(const flashes of [beamFlashes,physicalFlashes])for(const [actor,fx] of flashes)if((fx.age+=dt)>=(fx.broken ? .52 : .39))flashes.delete(actor);
  for(const hit of impacts)hit.age+=dt;
  while(impacts.length&&impacts[0].age>=.68)impacts.shift();
  effects=effects.filter(fx=>(fx.age+=dt)<.42);
  elapsed+=dt;p.inv-=dt;move(dt);
+ if(!dummyCount&&elapsed+1e-7>=nextBoss)spawnBoss();
  if(!dummyCount&&(spawn-=dt)<=0){
  const a=Math.random()*tau;
  const edge=h/2-Math.sign(Math.sin(a))*footOffset;
  addEnemy(a,35+Math.min(w/2/Math.abs(Math.cos(a)),edge/depth/Math.abs(Math.sin(a))));
  spawn=Math.max(.18,.85-elapsed*.006);
  }
- if(!dummyCount)enemies=enemies.filter(e=>dist(e,p)<Math.hypot(w,h/depth)+200);
+ if(!dummyCount)enemies=enemies.filter(e=>e.boss||dist(e,p)<Math.hypot(w,h/depth)+200);
  enemies.sort((a,b)=>dist(a,p)-dist(b,p));
  missile-=dt;
  for(const arm of p.hands){
@@ -1011,6 +1138,7 @@ function update(dt){
  e.flash-=dt;
  if(e.dummy)continue;
  aim(e,p);
+ if(e.boss){tickBoss(e,dt);if(p.hp<=0)return;continue}
  if(e.flash>0){
  const fraction=1-Math.exp(-22*dt);
  e.x+=e.pushX*fraction;e.y+=e.pushY*fraction;
@@ -1019,10 +1147,8 @@ function update(dt){
  e.x+=e.dx*dt*e.speed;e.y+=e.dy*dt*e.speed;
  }
  if(dist(e,p)<30&&p.inv<=0){
- const contactHit=resolveDamage(p,p.contact,e.kind);
- if(contactHit.absorbed>0)flashShield(p,e.dx,e.dy,e.kind);
- p.inv=.8;e.x-=e.dx*55;e.y-=e.dy*55;
- if(p.hp<=0)return menu('dead','機體停機',[['重新出擊',Math.floor(elapsed)+' 秒　擊破 '+kills+' 架',()=>reset()],['重新選擇機型','',choose]]);
+ hurtPlayer(e,p.contact);e.x-=e.dx*55;e.y-=e.dy*55;
+ if(p.hp<=0)return;
  }
  }
  gems=gems.filter(g=>{
@@ -1389,6 +1515,7 @@ function render(){
  c.save();c.translate(effect.x,effect.y*depth);c.scale(1,depth);burst(effect.weapon,effect);c.restore();
  }
  // Sort by ground contact, independently of the targeting order.
+ for(const e of enemies)if(e.boss)bossZone(e);
  const layers=[{y:p.y*depth,actor:p}];
  for(const e of enemies)layers.push({y:e.y*depth,actor:e});
  for(const gem of gems)layers.push({y:gem.y*depth+12,gem});
@@ -1400,6 +1527,7 @@ function render(){
  layers.sort((a,b)=>a.y-b.y);
  for(const {actor:e,gem:g,x,y} of layers){
  if(e===p){c.save();c.translate(p.x,p.y*depth);pilot();c.restore();continue}
+ if(e?.boss){drawBoss(e,y);continue}
  if(e?.dummy){
  c.save();c.translate(e.x,y-dummyBase);
  c.fillStyle='#060d1e';c.beginPath();c.ellipse(0,24,21,7,0,0,tau);c.fill();
@@ -1474,6 +1602,7 @@ function render(){
  $('level').textContent='LV.'+p.lv+' '+p.xp+'/'+p.need;$('xp').style.width=p.xp/p.need*100+'%';
  $('score').textContent=dummyCount?'木樁 ×'+dummyCount:'擊破 '+kills;
  $('clock').textContent=[elapsed/60,elapsed%60].map(n=>String(Math.floor(n)).padStart(2,'0')).join(':');
+ bossHud();
  $('hint').hidden=elapsed>12;
  $('salvage').hidden=mode!=='play'||elapsed>=noticeUntil;
 }
