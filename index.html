@@ -318,8 +318,8 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  framesByLook.set(key,a);return a
 }
 function poseIndex(time,running,step){
- const blink=time%2.65;
- return running?4+Math.floor(step)%4:blink>.82&&blink<.99?1:0
+ // Keep a stable idle sprite. Breathing is animated by the renderer.
+ return running?4+Math.floor(step)%4:0
 }
 const saveKey='star-valkyrie.hangar.v1';
 const kits=types.map(()=>parts.map(()=>0));
