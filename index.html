@@ -543,15 +543,16 @@ function hangar(t){
 }
 // Test settings are session-only. The boss is rolled once, moves and forms per attack.
 let bossTrial=null;
-const trialPrefs={model:-1,move:-1,form:-1,status:0};
-function trialSetup(t){
- menu('trial','BOSS 測試設定',[]);
+const trialPrefs={second:1,seed:0,model:-1,move:-1,form:-1,status:0};
+function trialSetup(t,dual=false){
+ menu('trial',dual?'雙 BOSS 測試':'BOSS 測試設定',[]);
  const box=$('options');box.className='trial';
  const groups=[
- ['model','BOSS',['隨機',...bossModels.map(e=>e.name)],-1],
+ ['model',dual?'首領 A':'BOSS',['隨機',...bossModels.map(e=>e.name)],-1],
+ ...(dual?[['second','首領 B',['隨機',...bossModels.map(e=>e.name)],-1]]:[]),
  ['move','攻擊類型',['隨機',...bossMoves.map(m=>m.name+'<br>'+m.cd+' 秒')],-1],
  ['form','攻擊模式',['隨機',...attackForms],-1],
- ['status','命中減益',['原規則','緩速','降低輸出','無'],0]
+ ['status','命中減益',['原規則','緩速','降低輸出','無'],0],['seed','招式種子',['隨機','固定 1','固定 2','固定 3'],0]
  ];
  for(const [key,label,items,offset] of groups){
  const row=document.createElement('div');
@@ -566,9 +567,9 @@ function trialSetup(t){
  })
  }
  const note=document.createElement('p');
- note.textContent='隨機 BOSS 每次開場抽選，招式與模式每次出招抽選。雙方生命歸零時回滿，無小怪、無掉落。可暫停重新設定。';
+ note.textContent=(dual?'兩體共用下列招式設定，B 延後 0.8 秒起手。':'')+'招式、模式皆隨機才啟用連招。固定種子可在相同操作下重測。生命歸零回滿，無小怪及掉落。';
  box.append(note);
- for(const [label,action] of [['開始測試',()=>reset(t,0,{...trialPrefs})],['返回關卡',()=>chooseStage(t)]]){
+ for(const [label,action] of [['開始測試',()=>reset(t,0,{...trialPrefs,dual})],['返回關卡',()=>chooseStage(t)]]){
  const b=document.createElement('button');b.textContent=label;b.onclick=action;box.append(b)
  }
 }
@@ -578,6 +579,7 @@ function chooseStage(t){
  ['一般無限制關卡','持續迎敵、拾取經驗與升級',()=>reset(t,0)],
  ...[1,3,5].map(n=>['DPS 測試 · '+n+' 個木樁',n===1?'固定單一目標':'固定橫排　'+'◎　'.repeat(n).trim(),()=>reset(t,n)]),
  ['BOSS 測試','單獨迎戰 · 自訂招式、模式與減益',()=>trialSetup(t)],
+ ['雙 BOSS 測試','雙體同場 · 錯峰預警與固定種子',()=>trialSetup(t,true)],
  ['機娘整備庫','已改裝 '+[0,1,2,4,5].filter(j=>kitOf(t)[j]||wardrobe[types.indexOf(t)][j]!==types.indexOf(t)).length+' / 5　·　左右手武裝與換裝'+(saved?'':' · 僅本次有效')+'',()=>hangar(t)],
  ['返回選角','',choose],
  [defenseLabel(true),'木樁護盾 · 暫定每類各 30 點，僅吸收同類傷害',()=>{shieldMode=(shieldMode+1)%4;chooseStage(t)}],
@@ -586,7 +588,7 @@ function chooseStage(t){
 }
 function reset(t=type,count=0,trial=null){
  bossTrial=trial;
- hostile=[];dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
+ bossSeed=trial?.seed||0;trialTime=0;shockwaves=[];hostile=[];dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
  $('hint').innerHTML=count?'點護盾或護甲切換，切換與重置會補滿護盾並清零<br>傷害與 DPS 僅計扣血量 · 光束藍色／物理橘色':battleHint;
  type=t;effects=[];previews.length=0;
  p={x:0,y:0,stride:0,running:false,facing:4,lean:{x:0,y:0},hp:100,inv:0,lv:1,xp:0,need:4,speed:t.speed,rockets:0,range:120};
@@ -606,7 +608,7 @@ function reset(t=type,count=0,trial=null){
  p.facing=0;
  for(let i=0;i<count;i++)enemies.push({dummy:true,recent:0,total:0,x:(i-(count-1)/2)*60,y:-160,hp:Infinity,flash:0});
  }else if(bossTrial){
- p.facing=0;nextBoss=0;spawnBoss();
+ p.facing=0;nextBoss=0;spawnBoss();if(bossTrial.dual)spawnBoss(1);
  $('hint').textContent='單體測試 · 雙方倒下即回滿生命 · 暫停可更換設定'
  }else{
  const initialCount=16;
@@ -631,7 +633,7 @@ function pause(){
  ['重新選擇機型','結束本局並重新出擊',choose],
  ['更換關卡','結束本局，保留機型',()=>chooseStage(type)],
  ...(bossTrial?[
- ['更改測試設定','重新選擇 BOSS、招式與減益',()=>trialSetup(type)],
+ ['更改測試設定','重新選擇 BOSS、招式與減益',()=>trialSetup(type,bossTrial.dual)],
  ['重新測試','重置生命、冷卻、強化與位置',()=>reset(type,0,bossTrial)]
  ]:[]),
  ...(dummyCount?[['重新測試','重置位置、時間與 DPS',()=>reset(type,dummyCount)]]:[])
@@ -1024,20 +1026,23 @@ let nextBoss=60,bossNotice='',bossNoticeEnd=0;
 function announceBoss(msg){
  bossNotice=msg;bossNoticeEnd=elapsed+2.8
 }
-function spawnBoss(){
+function spawnBoss(slot=0){
+ const choice=slot?bossTrial.second:bossTrial?.model;
  const wave=bossTrial?1:nextBoss/60;
- const index=bossTrial?(bossTrial.model<0?Math.floor(Math.random()*bossModels.length):bossTrial.model):(wave-1)%bossModels.length;
+ const index=bossTrial?(choice<0?Math.floor(bossRand()*bossModels.length):choice):(wave-1)%bossModels.length;
  const model=bossModels[index],hp=210+45*(wave-1);
  const e={...defenses(),...model,boss:true,wave,born:nextBoss,stacks:0,hp,maxHp:hp,flash:0,
  x:p.x+(wave%2?1:-1)*Math.min(110,w*.24),y:p.y-218,cooldowns:[0,0,0],ready:nextBoss+3,open:0,cast:null};
- if(bossTrial){e.x=p.x;e.y=p.y-116;e.ready=1.5}
+ if(bossTrial){
+ e.born=0;e.slot=slot;e.x=p.x+(bossTrial.dual?(slot?92:-92):0);e.y=p.y-116;e.ready=1.5+slot*.8
+ }
  enemies.push(e);nextBoss=bossTrial?Infinity:nextBoss+60;
- announceBoss('BOSS 降臨  /  '+e.name+'　弱 '+kindName[e.weak])
+ if(bossTrial?.dual&&slot)announceBoss('雙 BOSS 降臨 · '+enemies[0].name+' × '+e.name);else announceBoss('BOSS 降臨  /  '+e.name+'　弱 '+kindName[e.weak])
 }
 function bossStacks(age){return Math.max(0,Math.min(10,Math.floor((age+1e-7-30)/10)+1))}
-function inBossZone(a){
- if(a.kind==='physical')return dist(a,p)<=a.r;
- const x=p.x-a.x,y=p.y-a.y;
+function inBossZone(a,pnt=p){
+ if(a.kind==='physical')return dist(a,pnt)<=a.r;
+ const x=pnt.x-a.x,y=pnt.y-a.y;
  return a.angles.some(v=>{
  const along=x*Math.cos(v)+y*Math.sin(v);
  return along>=0&&along<=a.length&&Math.abs(y*Math.cos(v)-x*Math.sin(v))<=a.width
@@ -1057,6 +1062,68 @@ const bossMoves=[
 ];
 const attackForms=['立即','蓄力','追蹤'];
 let hostile=[];
+let bossSeed=0,shockwaves=[],trialTime=0;
+function bossRand(){
+ if(!bossTrial?.seed)return Math.random();
+ bossSeed=(Math.imul(1664525,bossSeed)+1013904223)>>>0;
+ return bossSeed/4294967296
+}
+// Sample straight escape paths at each warning's actual impact time.
+function escapeExists(zones){
+ const speed=p.speed*(p.slow>elapsed ? .7:1);
+ for(const rate of [0,1,.65,.35]){
+ for(let i=0;i<(rate?32:1);i++){
+ const theta=i*tau/32;
+ if(zones.every(a=>{
+ const travel=speed*rate*Math.max(0,a.at-elapsed-.1);
+ return !inBossZone(a,{x:p.x+Math.cos(theta)*travel,y:p.y+Math.sin(theta)*travel})
+ }))return true
+ }
+ }
+ return false
+}
+function conflict(e,a){
+ const others=enemies.filter(b=>b!==e&&b.boss&&b.hp>0);
+ if(!others.length)return false;
+ const zones=others.map(b=>b.cast).filter(b=>b&&!b.fired);
+ if(a.form===1&&zones.length&&!escapeExists([...zones,a]))return true;
+ if(a.form===1&&shockwaves.some(r=>!r.hit&&r.radius+(a.at-elapsed)*190<225))return true;
+ return others.some(b=>b.cast&&Math.abs(b.cast.at-a.at)<(a.id===2||b.cast.id===2 ? .6:.22))
+}
+function planBoss(e,d){
+ if(e.retry){
+ const {id,form}=e.retry;e.retry=null;
+ if(form!==0||bossTrial?.form===0||d<=instantRange(e,id))return [id,form]
+ }
+ const free=!(bossTrial&&(bossTrial.move>=0||bossTrial.form>=0));
+ if(free&&e.follow){
+ const [id,form]=e.follow;e.follow=null;
+ if(elapsed>=e.cooldowns[id]&&(form!==0||d<=instantRange(e,id)))return [id,form]
+ }
+ const id=rollBoss(e);
+ if(id<0)return null;
+ if(bossTrial&&bossTrial.form>=0)return [id,bossTrial.form];
+ const modes=d<=instantRange(e,id)?[0,1,2]:[1,2];
+ if(free&&bossRand()<.45){
+ if(e.kind==='physical'){
+ if(id===0&&d<=bossMoves[0].r)return [0,0];
+ if(id>0)return [id,1]
+ }else return [id,id===1?2:1]
+ }
+ return [id,modes[Math.floor(bossRand()*modes.length)]]
+}
+function instantRange(e,id){return e.kind==='physical'?bossMoves[id].r:bossMoves[id].range}
+function tickRings(dt){
+ shockwaves=shockwaves.filter(a=>{
+ const prev=a.radius;
+ a.radius+=dt*190;
+ const d=dist(a,p);
+ if(!a.hit&&d>=prev-6&&d<=a.radius+6){
+ a.hit=true;bossHit(a)
+ }
+ return a.radius<225
+ })
+}
 function rollBoss(e){
  if(bossTrial&&bossTrial.move>=0){
  const id=bossTrial.move;return e.cooldowns[id]<=elapsed+1e-7?id:-1
@@ -1064,7 +1131,7 @@ function rollBoss(e){
  // 抽到冷卻中的招式就從其餘招式重抽，三招都在冷卻時等待。
  const bag=[0,1,2];
  while(bag.length){
- const [id]=bag.splice(Math.floor(Math.random()*bag.length),1);
+ const [id]=bag.splice(Math.floor(bossRand()*bag.length),1);
  if(e.cooldowns[id]<=elapsed+1e-7)return id
  }
  return -1
@@ -1075,6 +1142,16 @@ function bossHit(a){
  if(a.debuff)p[a.debuff]=Math.max(p[a.debuff],elapsed+a.duration)
 }
 function releaseBoss(e,a){
+ // Signature follow-ups respect the next move's own cooldown.
+ const free=!(bossTrial&&(bossTrial.move>=0||bossTrial.form>=0));
+ if(e.kind==='physical'){
+ if(a.id===1&&a.form===1){e.x=a.x;e.y=a.y;if(free)e.follow=[2,1]}
+ if(a.id===0){e.ready=elapsed+.65;if(free)e.follow=[1,1]}
+ if(a.id===2&&a.form===1)shockwaves.push({...a,hit:false,radius:8,damage:a.damage*.5})
+ }else if(free){
+ if(a.form===2&&a.id!==2)e.follow=[2,1];
+ if(a.form===1&&a.id===2)e.follow=[0,2]
+ }
  a.fired=true;e.open=Math.max(e.open,elapsed+bossMoves[a.id].expose);
  if(a.form===2){
  for(const angle of a.angles)hostile.push({...a,angle,life:3,speed:205+a.id*28})
@@ -1083,12 +1160,17 @@ function releaseBoss(e,a){
 function castBoss(e,id,form){
  const m=bossMoves[id],charge=form===1,slam=e.kind==='physical',angle=Math.atan2(e.dy,e.dx);
  const angles=id===0?[angle]:id===1?[angle-.28,angle,angle+.28]:[angle-.42,angle,angle+.42];
- const debuff=bossTrial?.status?[null,'slow','weakAttack',null][bossTrial.status]:form===0||form===2&&Math.random()<.5?(Math.random()<.5?'slow':'weakAttack'):null;
- e.cooldowns[id]=elapsed+m.cd;
- const a=e.cast={id,form,kind:e.kind,dx:e.dx,dy:e.dy,angles,
+ // Give even a slowed pilot a route out of a locked slam in random play.
+ const windup=charge&&slam&&bossTrial?.form!==1?Math.max(m.charge,.16+m.r/(p.speed*(p.slow>elapsed ? .7:1))):m.charge;
+ const debuff=bossTrial?.status?[null,'slow','weakAttack',null][bossTrial.status]:form===0||form===2&&bossRand()<.5?(bossRand()<.5?'slow':'weakAttack'):null;
+ const a={id,form,kind:e.kind,dx:e.dx,dy:e.dy,angles,
  x:charge&&slam?p.x:e.x,y:charge&&slam?p.y:e.y,r:m.r,width:m.width,length:charge?540:m.range,
- at:elapsed+(charge?m.charge:0),charge:m.charge,debuff,duration:1.5+id*.5,
+ at:elapsed+(charge?windup:0),charge:windup,debuff,duration:1.5+id*.5,
  damage:e.power*m.power*(1+e.stacks/10)*[.8,1.25,1][form]};
+ if(conflict(e,a)){
+ e.retry={id,form};e.ready=elapsed+.6;return
+ }
+ e.cooldowns[id]=elapsed+m.cd;e.cast=a;
  if(!charge)releaseBoss(e,a)
 }
 function updateHostile(dt){
@@ -1105,7 +1187,7 @@ function updateHostile(dt){
 }
 function drawHostile(){
  for(const a of hostile){
- c.save();c.translate(a.x,a.y*depth);c.rotate(Math.atan2(a.dy*depth,a.dx));
+ c.save();c.translate(a.x,a.y*depth);c.beginPath();c.arc(0,0,15,-Math.PI/2,-Math.PI/2+tau*a.life/3);c.strokeStyle=white;c.lineWidth=2;c.stroke();c.rotate(Math.atan2(a.dy*depth,a.dx));
  const color=kindColor[a.kind];c.shadowBlur=9;c.shadowColor='#ff214d';
  poly('#ff345e',-32,0,-4,-7,12,0,-4,7);
  if(a.kind==='physical')poly(color,-9,-4,5,-4,11,0,5,4,-9,4);
@@ -1126,12 +1208,23 @@ function tickBoss(e,dt){
  e.cast=null
  }
  if(elapsed>=e.open)e.hp=Math.min(e.maxHp,e.hp+dt*1.2);
+ // Avoid stacking two bodies on the same approach axis.
+ for(const other of enemies){
+ if(!other.boss||other===e)continue;
+ const gap=dist(e,other);
+ if(gap<104){
+ const push=dt*(104-gap)*1.6;
+ e.x+=push*(gap?(e.x-other.x)/gap:(e.slot?1:-1));
+ e.y+=push*(gap?(e.y-other.y)/gap:0)
+ }
+ }
+ aim(e,p);
  const step=Math.min(Math.max(0,d-48),dt*e.speed*mult);
  e.x+=e.dx*step;e.y+=e.dy*step;
  if(elapsed>=e.ready&&d<430){
- const id=rollBoss(e);
- if(id>=0){
- castBoss(e,id,bossTrial&&bossTrial.form>=0?bossTrial.form:Math.floor(Math.random()*3));
+ const plan=planBoss(e,dist(e,p));
+ if(plan){
+ castBoss(e,...plan);
  return
  }
  }
@@ -1150,10 +1243,16 @@ function bossZone(e){
  c.fillStyle=a.fired?color:color+'40';c.strokeStyle=a.fired?white:color;c.lineWidth=3;
  if(a.fired){c.globalAlpha=Math.max(0,1-(elapsed-a.at)/.32);c.shadowColor=color;c.shadowBlur=18}
  if(a.kind==='physical'){
+ if(a.id===2&&!a.fired){c.save();c.setLineDash([9,8]);circle(0,0,225,'#ffbb76',2);c.restore()}
  circle(0,0,a.r,c.fillStyle);circle(0,0,a.r,c.strokeStyle,3);
  circle(0,0,Math.max(1,a.r*(1-Math.max(0,a.at-elapsed)/a.charge)),white,2)
  }else for(const angle of a.angles){
- c.save();c.rotate(angle);c.fillRect(0,-a.width,a.length,2*a.width);c.strokeRect(0,-a.width,a.length,2*a.width);
+ c.save();c.rotate(angle);
+ if(!a.fired){
+ c.save();c.globalAlpha=.38;c.fillStyle=white;
+ for(let x=38;x<a.length;x+=36)poly(white,x,-6,x+10,0,x,6,x+4,0);
+ c.restore();c.setLineDash([9,6]);c.strokeStyle='#a5faff';c.lineWidth=2}
+ c.fillRect(0,-a.width,a.length,2*a.width);c.strokeRect(0,-a.width,a.length,2*a.width);
  c.fillStyle=white;c.fillRect(0,-2,a.fired?a.length:a.length*(1-(a.at-elapsed)/a.charge),4);c.restore()
  }
  }
@@ -1184,7 +1283,7 @@ function drawBoss(e,y){
  circle(0,0,open?23+Math.sin(elapsed*12)*4:14,white,2);
  c.shadowBlur=0;c.font='bold 13px system-ui';c.textAlign='center';
  c.fillStyle='#080c1eee';c.fillRect(-58,-66,116,25);
- c.fillStyle=core;c.fillText((e.cast&&!e.cast.fired?'⚠ '+bossMoves[e.cast.id].name+'蓄力':open?'核心暴露':'弱 '+kindName[e.weak])+'  ↑'+e.stacks,-0,-51);
+ c.fillStyle=core;c.fillText((bossTrial?.dual?(e.slot?'B ':'A '):'')+(e.cast&&!e.cast.fired?'⚠ '+Math.max(0,e.cast.at-elapsed).toFixed(1)+'s':open?'核心暴露':'弱 '+kindName[e.weak])+'  ↑'+e.stacks,-0,-51);
  c.fillStyle='#462338';c.fillRect(-55,-46,110,4);
  c.fillStyle='#ff5668';c.fillRect(-55,-46,110*e.hp/e.maxHp,4);
  if(elapsed-e.buffAt<1){c.globalAlpha=1-(elapsed-e.buffAt);circle(0,0,46+35*(elapsed-e.buffAt),'#ffbb44',4)}
@@ -1193,6 +1292,7 @@ function drawBoss(e,y){
 function bossHud(){
  const list=enemies.filter(e=>e.boss&&e.hp>0);
  const status=[['slow','緩速 −30%'],['weakAttack','輸出 −25%']].filter(([k])=>p[k]>elapsed).map(([k,label])=>label+' '+(p[k]-elapsed).toFixed(1)+'s').join('　');
+ list.sort((a,b)=>a.wave-b.wave||a.slot-b.slot);
  const e=list[0],panel=$('bossHud');
  panel.hidden=mode!=='play'||dummyCount||(!status&&!e&&elapsed<nextBoss-5&&elapsed>=bossNoticeEnd);
  if(panel.hidden)return;
@@ -1205,10 +1305,18 @@ function bossHud(){
  text+=(notice?'<br>':'')+'BOSS '+e.wave+' · '+e.name+'　'+Math.ceil(e.hp)+' / '+e.maxHp+(list.length>1?'　共 '+list.length+' 體':'')+
  '<br><span style="color:'+kindColor[e.weak]+'">弱 '+kindName[e.weak]+'</span>　'+state+'　↑'+e.stacks+'/10 · '+left
  }
+ if(list.length>1){
+ const shown=list.length<=2?list:list.slice().sort((a,b)=>(a.cast?.at??Infinity)-(b.cast?.at??Infinity)).slice(0,2);
+ text=[notice,...shown.map(b=>{
+ const a=b.cast;
+ const action=a&&!a.fired?bossMoves[a.id].name+' '+Math.max(0,a.at-elapsed).toFixed(1)+'s':b.retry?'錯峰':b.open>elapsed?'暴露':a?attackForms[a.form]:'待機';
+ return (bossTrial?(b.slot?'B':'A'):b.wave)+' '+b.name+' '+Math.ceil(b.hp)+' <span style="color:'+kindColor[b.weak]+'">弱'+kindName[b.weak]+'</span> '+action+' ↑'+b.stacks
+ })].filter(Boolean).join('<br>')+(list.length>2?' ＋'+(list.length-2):'')
+ }
  if(status)text+=(text?'<br>':'')+'<span style="color:#ffadff">'+status+'</span>';
  if(bossTrial&&e){
  const a=e.cast;
- text+='<br>測試 · '+(bossMoves[bossTrial.move]?.name||'隨機招式')+' ／ '+(attackForms[bossTrial.form]||'隨機模式')+' ／ '+['原規則','緩速','降低輸出','無減益'][bossTrial.status];
+ text+='<br>測試'+(bossTrial.seed?' #'+bossTrial.seed:'')+' · '+(bossMoves[bossTrial.move]?.name||'隨機招式')+' ／ '+(attackForms[bossTrial.form]||'隨機模式')+' ／ '+['原規則','緩速','降低輸出','無減益'][bossTrial.status];
  if(a?.debuff)text+=' ◆ '+(a.debuff==='slow'?'緩速':'降低輸出')
  }
  if(panel.dataset.text!==text){panel.dataset.text=text;panel.innerHTML=text}
@@ -1219,7 +1327,7 @@ function update(dt){
  while(impacts.length&&impacts[0].age>=.68)impacts.shift();
  effects=effects.filter(fx=>(fx.age+=dt)<.42);
  elapsed+=dt;p.inv-=dt;move(dt);
- updateHostile(dt);if(mode!=="play")return;
+ updateHostile(dt);if(mode!=="play")return;tickRings(dt);if(mode!=="play")return;
  if(!dummyCount&&elapsed+1e-7>=nextBoss)spawnBoss();
  if(!dummyCount&&!bossTrial&&(spawn-=dt)<=0){
  const a=Math.random()*tau;
@@ -1636,6 +1744,9 @@ function render(){
  c.save();c.translate(effect.x,effect.y*depth);c.scale(1,depth);burst(effect.weapon,effect);c.restore();
  }
  // Sort by ground contact, independently of the targeting order.
+ c.save();c.scale(1,depth);
+ for(const a of shockwaves){circle(a.x,a.y,a.radius,'#ff884488',12);circle(a.x,a.y,a.radius,'#fff0be',2)}
+ c.restore();
  for(const e of enemies)if(e.boss)bossZone(e);
  const layers=[{y:p.y*depth,actor:p}];
  for(const e of enemies)layers.push({y:e.y*depth,actor:e});
@@ -1648,7 +1759,15 @@ function render(){
  layers.sort((a,b)=>a.y-b.y);
  for(const {actor:e,gem:g,x,y} of layers){
  if(e===p){c.save();c.translate(p.x,p.y*depth);pilot();c.restore();continue}
- if(e?.boss){drawBoss(e,y);continue}
+ if(e?.boss){
+ const a=e.cast;
+ if(a&&!a.fired&&a.kind==='physical'&&a.id===1){
+ const t=Math.max(0,Math.min(1,1-(a.at-elapsed)/a.charge));
+ c.save();c.translate((a.x-e.x)*t,(a.y-e.y)*depth*t-Math.sin(Math.PI*t)*72);
+ drawBoss(e,y);c.restore()
+ }else drawBoss(e,y);
+ continue
+ }
  if(e?.dummy){
  c.save();c.translate(e.x,y-dummyBase);
  c.fillStyle='#060d1e';c.beginPath();c.ellipse(0,24,21,7,0,0,tau);c.fill();
@@ -1729,7 +1848,12 @@ function render(){
 }
 function frame(now){
  const dt=Math.max(0,Math.min(.033,(now-last)/1000));last=now;
- if(mode==='play')update(dt);
+ if(mode==='play'){
+ if(bossTrial?.seed){
+ trialTime+=dt;
+ while(trialTime>=1/60&&mode==='play'){update(1/60);trialTime-=1/60}
+ }else update(dt)
+ }
  render();if(mode==="choose")previewFrame(now/1000);if(mode==="bay")drawBay(now/1000);requestAnimationFrame(frame);
 }
 Promise.all(Array.from($('sprites').children,img=>img.decode())).then(()=>{
