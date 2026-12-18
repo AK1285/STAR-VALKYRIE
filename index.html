@@ -548,14 +548,14 @@ function chooseStage(t){
  ]);
 }
 function reset(t=type,count=0){
- dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
+ hostile=[];dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
  $('hint').innerHTML=count?'點護盾或護甲切換，切換與重置會補滿護盾並清零<br>傷害與 DPS 僅計扣血量 · 光束藍色／物理橘色':battleHint;
  type=t;effects=[];previews.length=0;
  p={x:0,y:0,stride:0,running:false,facing:4,lean:{x:0,y:0},hp:100,inv:0,lv:1,xp:0,need:4,speed:t.speed,rockets:0,range:120};
  Object.assign(p,defenses(),specs(t));
  const [armor,shield]=protection[types.indexOf(t)].map(n=>packages[n]);
  if(armor)p.armor[armor.kind]=armor.armor;
- if(shield)p.shield[shield.kind]=shield.shield;p.maxHp=p.hp;noticeUntil=0;
+ if(shield)p.shield[shield.kind]=shield.shield;p.slow=p.weakAttack=0;p.maxHp=p.hp;noticeUntil=0;
  $('resetStats').hidden=!count;
  for(const id of ['shieldToggle','armorToggle','absorb'])$(id).hidden=!count;
  $('playerGuard').hidden=!!count;
@@ -713,7 +713,7 @@ function move(dt){
  if(Math.hypot(x,y)<.08){x=0;y=0}
  else p.facing=direction8(x,y);
  const norm=Math.max(1,Math.hypot(x,y));
- const step=p.speed*dt/norm;
+ const step=p.speed*(p.slow>elapsed ? .7 : 1)*dt/norm;
  // Smooth the visual bank without adding inertia to the controls.
  const blend=1-Math.exp(-dt*(type===types[0]?21:type===types[1]?15:10));
  p.lean.x+=(x/norm-p.lean.x)*blend;
@@ -792,6 +792,7 @@ function updateDps(){
 function strike(e,damage,source){
  if(e.hp<=0)return;
  const weapon=source?.rocket?missileWeapon:source?.weapon||p.weapon;
+ if(p.weakAttack>elapsed)damage*=.75;
  if(e.boss)damage*=(weapon.kind===e.weak?1.6:.45)*(elapsed<e.open?2:1);
  const {amount,absorbed}=resolveDamage(e,damage,weapon.kind);
  if(e.dummy)absorbedTotal+=absorbed;
@@ -981,17 +982,17 @@ function announceBoss(msg){
 function spawnBoss(){
  const wave=nextBoss/60,model=bossModels[(wave-1)%2],hp=210+45*(wave-1);
  const e={...defenses(),...model,boss:true,wave,born:nextBoss,stacks:0,hp,maxHp:hp,flash:0,
- x:p.x+(wave%2?1:-1)*Math.min(110,w*.24),y:p.y-218,ready:nextBoss+3,open:0,cast:null};
+ x:p.x+(wave%2?1:-1)*Math.min(110,w*.24),y:p.y-218,cooldowns:[0,0,0],ready:nextBoss+3,open:0,cast:null};
  enemies.push(e);nextBoss+=60;
  announceBoss('BOSS 降臨  /  '+e.name+'　弱 '+kindName[e.weak])
 }
 function bossStacks(age){return Math.max(0,Math.min(10,Math.floor((age+1e-7-30)/10)+1))}
 function inBossZone(a){
- if(a.kind==='physical')return dist(a,p)<=92;
+ if(a.kind==='physical')return dist(a,p)<=a.r;
  const x=p.x-a.x,y=p.y-a.y;
  return a.angles.some(v=>{
  const along=x*Math.cos(v)+y*Math.sin(v);
- return along>=0&&along<=a.length&&Math.abs(y*Math.cos(v)-x*Math.sin(v))<=23
+ return along>=0&&along<=a.length&&Math.abs(y*Math.cos(v)-x*Math.sin(v))<=a.width
  })
 }
 function hurtPlayer(e,raw){
@@ -1000,6 +1001,68 @@ function hurtPlayer(e,raw){
  p.inv=.8;
  if(p.hp<=0)menu('dead','機體停機',[['重新出擊',Math.floor(elapsed)+' 秒　擊破 '+kills+' 架',()=>reset()],['重新選擇機型','',choose]])
 }
+// 暫定平衡：CD 從起手計算，蓄力期間不能同時起另一招。
+const bossMoves=[
+ {name:'普通',cd:.8,power:.28,charge:.65,r:80,width:14,range:135,expose:.2},
+ {name:'特殊',cd:3,power:.65,charge:1.05,r:108,width:23,range:185,expose:.9},
+ {name:'必殺',cd:5,power:1,charge:1.4,r:144,width:31,range:240,expose:2.1}
+];
+const attackForms=['立即','蓄力','追蹤'];
+let hostile=[];
+function rollBoss(e){
+ // 抽到冷卻中的招式就從其餘招式重抽，三招都在冷卻時等待。
+ const bag=[0,1,2];
+ while(bag.length){
+ const [id]=bag.splice(Math.floor(Math.random()*bag.length),1);
+ if(e.cooldowns[id]<=elapsed+1e-7)return id
+ }
+ return -1
+}
+function bossHit(a){
+ if(p.inv>0)return;
+ hurtPlayer(a,a.damage);
+ if(a.debuff)p[a.debuff]=Math.max(p[a.debuff],elapsed+a.duration)
+}
+function releaseBoss(e,a){
+ a.fired=true;e.open=Math.max(e.open,elapsed+bossMoves[a.id].expose);
+ if(a.form===2){
+ for(const angle of a.angles)hostile.push({...a,angle,life:3,speed:205+a.id*28})
+ }else if(inBossZone(a))bossHit(a)
+}
+function castBoss(e,id,form){
+ const m=bossMoves[id],charge=form===1,slam=e.kind==='physical',angle=Math.atan2(e.dy,e.dx);
+ const angles=id===0?[angle]:id===1?[angle-.28,angle,angle+.28]:[angle-.42,angle,angle+.42];
+ const debuff=form===0||form===2&&Math.random()<.5?(Math.random()<.5?'slow':'weakAttack'):null;
+ e.cooldowns[id]=elapsed+m.cd;
+ const a=e.cast={id,form,kind:e.kind,dx:e.dx,dy:e.dy,angles,
+ x:charge&&slam?p.x:e.x,y:charge&&slam?p.y:e.y,r:m.r,width:m.width,length:charge?540:m.range,
+ at:elapsed+(charge?m.charge:0),charge:m.charge,debuff,duration:1.5+id*.5,
+ damage:e.power*m.power*(1+e.stacks/10)*[.8,1.25,1][form]};
+ if(!charge)releaseBoss(e,a)
+}
+function updateHostile(dt){
+ hostile=hostile.filter(a=>{
+ if((a.life-=dt)<=0||mode!=='play')return false;
+ const delta=Math.atan2(p.y-a.y,p.x-a.x)-a.angle;
+ const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+ a.angle+=Math.max(-dt*2.25,Math.min(dt*2.25,turn));
+ a.dx=Math.cos(a.angle);a.dy=Math.sin(a.angle);
+ a.x+=a.dx*dt*a.speed;a.y+=a.dy*dt*a.speed;
+ if(dist(a,p)>18)return true;
+ bossHit(a);return false
+ })
+}
+function drawHostile(){
+ for(const a of hostile){
+ c.save();c.translate(a.x,a.y*depth);c.rotate(Math.atan2(a.dy*depth,a.dx));
+ const color=kindColor[a.kind];c.shadowBlur=9;c.shadowColor='#ff214d';
+ poly('#ff345e',-32,0,-4,-7,12,0,-4,7);
+ if(a.kind==='physical')poly(color,-9,-4,5,-4,11,0,5,4,-9,4);
+ else circle(0,0,7,color);
+ circle(0,0,3,white);circle(0,0,11,a.debuff?'#f794ff':'#ff435a',2);
+ c.restore()
+ }
+}
 function tickBoss(e,dt){
  const age=elapsed-e.born,stacks=bossStacks(age),mult=1+stacks/10;
  if(stacks!==e.stacks){e.stacks=stacks;e.buffAt=elapsed}
@@ -1007,21 +1070,19 @@ function tickBoss(e,dt){
  if(age<1.2)return;
  if(e.cast){
  const a=e.cast;
- if(!a.fired&&elapsed>=a.at){
- a.fired=true;e.open=elapsed+2.1;e.ready=elapsed+3.6;
- if(p.inv<=0&&inBossZone(a))hurtPlayer(e,e.power*mult)
+ if(!a.fired&&elapsed>=a.at)releaseBoss(e,a);
+ if(!a.fired||elapsed<a.at+.32)return;
+ e.cast=null
  }
- if(elapsed>a.at+.32)e.cast=null;
- return
- }
- if(elapsed<e.open)return;
- e.hp=Math.min(e.maxHp,e.hp+dt*1.2);
+ if(elapsed>=e.open)e.hp=Math.min(e.maxHp,e.hp+dt*1.2);
  const step=Math.min(Math.max(0,d-48),dt*e.speed*mult);
  e.x+=e.dx*step;e.y+=e.dy*step;
  if(elapsed>=e.ready&&d<430){
- const angle=Math.atan2(e.dy,e.dx),slam=e.kind==='physical';
- e.cast={kind:e.kind,x:slam?p.x:e.x,y:slam?p.y:e.y,at:elapsed+1.05,
- angles:[angle-.42,angle,angle+.42],length:540,fired:false}
+ const id=rollBoss(e);
+ if(id>=0){
+ castBoss(e,id,Math.floor(Math.random()*3));
+ return
+ }
  }
  if(d<44&&p.inv<=0)hurtPlayer(e,p.contact*1.4*mult)
 }
@@ -1032,17 +1093,17 @@ function bossZone(e){
  c.translate(e.x,e.y);c.globalAlpha=1-age/1.5;
  for(let i=0;i<3;i++)circle(0,0,40+(age*120+i*45)%140,'#ff576c',5);
  c.fillStyle='#ff345344';c.fillRect(-32,-420,64,420)
- }else if(a){
+ }else if(a&&a.form!==2){
  c.translate(a.x,a.y);
  const color=kindColor[a.kind];
  c.fillStyle=a.fired?color:color+'40';c.strokeStyle=a.fired?white:color;c.lineWidth=3;
  if(a.fired){c.globalAlpha=Math.max(0,1-(elapsed-a.at)/.32);c.shadowColor=color;c.shadowBlur=18}
  if(a.kind==='physical'){
- circle(0,0,92,c.fillStyle);circle(0,0,92,c.strokeStyle,3);
- circle(0,0,Math.max(1,92*(1-(a.at-elapsed)/1.05)),white,2)
+ circle(0,0,a.r,c.fillStyle);circle(0,0,a.r,c.strokeStyle,3);
+ circle(0,0,Math.max(1,a.r*(1-Math.max(0,a.at-elapsed)/a.charge)),white,2)
  }else for(const angle of a.angles){
- c.save();c.rotate(angle);c.fillRect(0,-23,a.length,46);c.strokeRect(0,-23,a.length,46);
- c.fillStyle=white;c.fillRect(0,-2,a.fired?a.length:a.length*(1-(a.at-elapsed)/1.05),4);c.restore()
+ c.save();c.rotate(angle);c.fillRect(0,-a.width,a.length,2*a.width);c.strokeRect(0,-a.width,a.length,2*a.width);
+ c.fillStyle=white;c.fillRect(0,-2,a.fired?a.length:a.length*(1-(a.at-elapsed)/a.charge),4);c.restore()
  }
  }
  c.restore()
@@ -1072,7 +1133,7 @@ function drawBoss(e,y){
  circle(0,0,open?23+Math.sin(elapsed*12)*4:14,white,2);
  c.shadowBlur=0;c.font='bold 13px system-ui';c.textAlign='center';
  c.fillStyle='#080c1eee';c.fillRect(-58,-66,116,25);
- c.fillStyle=core;c.fillText((open?'核心暴露':'弱 '+kindName[e.weak])+'  ↑'+e.stacks,-0,-51);
+ c.fillStyle=core;c.fillText((e.cast&&!e.cast.fired?'⚠ '+bossMoves[e.cast.id].name+'蓄力':open?'核心暴露':'弱 '+kindName[e.weak])+'  ↑'+e.stacks,-0,-51);
  c.fillStyle='#462338';c.fillRect(-55,-46,110,4);
  c.fillStyle='#ff5668';c.fillRect(-55,-46,110*e.hp/e.maxHp,4);
  if(elapsed-e.buffAt<1){c.globalAlpha=1-(elapsed-e.buffAt);circle(0,0,46+35*(elapsed-e.buffAt),'#ffbb44',4)}
@@ -1080,17 +1141,20 @@ function drawBoss(e,y){
 }
 function bossHud(){
  const list=enemies.filter(e=>e.boss&&e.hp>0);
+ const status=[['slow','緩速 −30%'],['weakAttack','輸出 −25%']].filter(([k])=>p[k]>elapsed).map(([k,label])=>label+' '+(p[k]-elapsed).toFixed(1)+'s').join('　');
  const e=list[0],panel=$('bossHud');
- panel.hidden=mode!=='play'||dummyCount||(!e&&elapsed<nextBoss-5&&elapsed>=bossNoticeEnd);
+ panel.hidden=mode!=='play'||dummyCount||(!status&&!e&&elapsed<nextBoss-5&&elapsed>=bossNoticeEnd);
  if(panel.hidden)return;
  const notice=elapsed>=nextBoss-5?'⚠ BOSS 接近　'+Math.ceil(nextBoss-elapsed)+' 秒':elapsed<bossNoticeEnd?bossNotice:'';
  let text=notice;
  if(e){
- const state=e.cast&&!e.cast.fired?'⚠ '+e.skill:e.open>elapsed?'核心暴露 ×2':e.cast?'蓄能中':'再生中';
+ const a=e.cast;
+ const state=a?(!a.fired?'⚠ ':'')+bossMoves[a.id].name+'·'+attackForms[a.form]+(a.debuff?' ◆':''):e.open>elapsed?'核心暴露 ×2':'再生中';
  const left=e.stacks===10?'滿層':Math.ceil(e.born+30+10*e.stacks-elapsed)+' 秒後強化';
  text+=(notice?'<br>':'')+'BOSS '+e.wave+' · '+e.name+'　'+Math.ceil(e.hp)+' / '+e.maxHp+(list.length>1?'　共 '+list.length+' 體':'')+
  '<br><span style="color:'+kindColor[e.weak]+'">弱 '+kindName[e.weak]+'</span>　'+state+'　↑'+e.stacks+'/10 · '+left
  }
+ if(status)text+=(text?'<br>':'')+'<span style="color:#ffadff">'+status+'</span>';
  if(panel.dataset.text!==text){panel.dataset.text=text;panel.innerHTML=text}
 }
 function update(dt){
@@ -1099,6 +1163,7 @@ function update(dt){
  while(impacts.length&&impacts[0].age>=.68)impacts.shift();
  effects=effects.filter(fx=>(fx.age+=dt)<.42);
  elapsed+=dt;p.inv-=dt;move(dt);
+ updateHostile(dt);if(mode!=="play")return;
  if(!dummyCount&&elapsed+1e-7>=nextBoss)spawnBoss();
  if(!dummyCount&&(spawn-=dt)<=0){
  const a=Math.random()*tau;
@@ -1589,7 +1654,7 @@ function render(){
  c.save();c.translate(s.x,s.y*depth);c.rotate(Math.atan2(s.dy*depth,s.dx));
  c.shadowBlur=14;c.shadowColor=c.fillStyle=s.rocket?'#ffbf50':mint;c.fillRect(-16,-3,20,6);c.fillStyle=white;c.fillRect(-10,-1,14,2);c.restore();
  }
- drawImpacts();
+ drawHostile();drawImpacts();
  if(dummyCount)drawDummyStats();
  c.restore();
  const x=stick?.x??85,y=stick?.y??h-113;
