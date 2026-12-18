@@ -50,22 +50,29 @@ section:has(.unit){width:min(94vw,460px)}
 .unit:hover,.unit:focus-visible{border-color:var(--accent)}
 @media(max-height:530px){.unit canvas{max-width:82px;justify-self:center}section{padding:4px 0}h1{font-size:20px;margin:4px}}
 
-#options.bay{display:grid;grid-template-columns:2.2fr 1fr;gap:5px}
-.bay button{margin:0;padding:6px 2px;font-size:14px;min-height:40px}
-.dock{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:5px}.dock div{grid-column:1/-1;font-size:12px;color:#88e4df;padding:3px}
-.bay button span,.bay .tip{font-size:12px;color:#a3bdd5}
-.bay button.active{border-color:#55e8d5;background:#143849}
-.bay .controls{display:flex;gap:5px;grid-column:1/-1}
-.fit{grid-column:1/-1;display:grid;grid-template-columns:44% 1fr;align-items:center;background:radial-gradient(circle at 23% 45%,#27476a,#0c1c32 55%);padding:4px;border-radius:12px;font:12px/1.8 system-ui;position:sticky;top:0;z-index:1}
-.fit canvas{width:100%}
-.fit .controls{margin:4px 0}
-.fit button{flex:1}
-.fit button:nth-child(2){flex:2}
-@media(max-height:460px){.fit{position:static}}
+section:has(.bay){width:min(96vw,620px);padding:8px 0}
+section:has(.bay) h1{font-size:20px;margin:4px}
+.bay{font:13px/1.45 system-ui;color:#e6f2ff}
+.bay button{margin:0;padding:5px 2px;font-size:13px;min-height:38px}
+.bay button span{margin:0;font-size:11px;color:#acc4dc}
+.bay button.active{border-color:#62f3e1;background:#144150;box-shadow:inset 0 0 12px #42f2ef33}
+.fit{display:grid;grid-template-columns:24% 52% 24%;align-items:center;border:1px solid #36516a;border-radius:15px;padding:5px;background:radial-gradient(ellipse,#28537688,transparent 65%),repeating-linear-gradient(0deg,#559ecc0b 0 1px,transparent 1px 22px),repeating-linear-gradient(90deg,#559ecc0b 0 1px,transparent 1px 22px),#08152a}
+.fit canvas{width:100%;display:block}
+.fit aside{display:grid;gap:4px;min-width:0}
+.fit aside button{position:relative;padding:4px 1px;line-height:1.3;background:linear-gradient(115deg,#203753,#0b172b);border-color:#405570}
+.fit aside svg{width:16px;height:16px;vertical-align:bottom;margin-right:2px;fill:var(--tone);stroke:#fff6;stroke-width:1}
+.fit aside button span{color:var(--tone);display:block;font-size:clamp(10px,2.7vw,12px);white-space:nowrap}
+.bay .controls{display:flex;gap:4px;margin:6px}
+.fit .controls button{flex:1}
+.fit .controls button:nth-child(2){flex:2}
+.bay .readout{border-radius:10px;background:#11243d;padding:8px;font-size:12px;line-height:1.7}
+.readout strong{font:700 13px system-ui;color:#69ede6}
+.bay .drawer:not(:empty){margin:6px 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:#09182c;padding:6px;border:1px solid #325e73;border-radius:10px}
+.drawer b{grid-column:1/-1;color:#6de6e2}
+.drawer button:disabled{opacity:.52;cursor:default}
+.bay>.controls{position:sticky;bottom:0;background:#081428;padding:5px;margin:0}
+@media(max-height:520px){.fit canvas{max-width:212px;margin:auto}}
 #salvage{position:fixed;top:23%;left:50%;transform:translateX(-50%);background:#10283aee;color:#ffcb81;padding:9px 15px;border-radius:12px;white-space:nowrap;pointer-events:none}
-.preset{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-.preset:before{content:'套裝快換 · 外觀、左盾、右武器、護甲與護盾';grid-column:1/-1;font-size:12px;color:#bdd6ef}
-.bay .preset button{white-space:pre-line;font-size:12px}
 </style>
 <canvas id="field"></canvas>
 <header>
@@ -369,7 +376,7 @@ function hangar(t){
  const i=types.indexOf(t),kit=kitOf(t).slice(),skin=wardrobe[i].slice();
  menu('bay',t.name+' · 整備庫',[]);
  const box=$('options');box.className='bay';
- box.innerHTML='<div class="fit"><canvas width="320" height="320"></canvas><div><b></b><div class="controls"><button aria-label="向左旋轉">◀</button><button></button><button aria-label="向右旋轉">▶</button></div><div class="stats"></div></div></div><div class="tip">切換性能零件及外觀</div><div class="tip">獨立換外觀</div>';
+ box.innerHTML='<div class="fit"><aside></aside><div><canvas width="320" height="320"></canvas><b class="direction"></b><div class="controls"><button aria-label="向左旋轉">◀</button><button></button><button aria-label="向右旋轉">▶</button></div>點選兩側欄位試裝</div><aside></aside></div><div class="drawer"></div><div class="readout"></div>';
  const pair=mounts[i].slice(),guard=protection[i].slice();
  fitting={ctx:box.querySelector('canvas').getContext('2d'),t,dir:4,run:false,skin,kit,pair,guard};
  const controls=box.querySelectorAll('button');
@@ -380,49 +387,68 @@ function hangar(t){
  function button(parent,label,action){
  const b=document.createElement('button');b.textContent=label;b.onclick=action;parent.append(b);return b
  }
- const dock=document.createElement('div');dock.className='dock';
- box.insertBefore(dock,box.querySelector('.tip'));
- const switches=pair.map((_,n)=>button(dock,'',()=>{pair[n]=(pair[n]+1)%arsenal.length;refresh()}));
- const preset=document.createElement('div');preset.className='preset';
- dock.before(preset);
- for(const [n,set] of packages.entries()){
- const b=button(preset,series[set.slot]+' · '+kindName[set.kind]+'\n'+set.name+'／'+arsenal[set.weapon].weapon,()=>{
- skin.fill(set.slot);pair.splice(0,2,3,set.weapon);guard.fill(n);refresh()
+ let selected=-1;
+ const drawer=box.querySelector('.drawer');
+ const labels=[...parts.map(a=>a[0]),'左手','右手','護甲','護盾','套裝'];
+ const paths=['M2 14V8L7 3H17L22 8V14L17 21V12L12 15L7 12V21Z','M2 5L8 3L12 7L16 3L22 5L18 17L12 22L6 17Z','M4 5L13 2L19 8L14 13L19 19L12 22L6 14Z','M5 2H18L15 15L22 19V22H4L7 14Z','M1 3L11 9V22L4 14ZM23 3L13 9V22L20 14Z','M12 1L23 12L12 23L1 12ZM12 7L7 12L12 17L17 12Z','M20 5L11 2L5 8L10 13L5 19L12 22L18 14Z','M21 2L18 12L10 17L12 21L3 12L7 14L12 6Z','M3 2L6 12L14 17L12 21L21 12L17 14L12 6Z','M3 2L12 6L21 2L19 16L12 22L5 16Z','M12 2L22 6L20 16L12 23L4 16L2 6ZM12 6L7 9L12 19L17 9Z','M12 1L23 7L12 13L1 7ZM1 12L12 18L23 12V17L12 23L1 17Z'];
+ const slots=[];
+ [[0,1,2,7,3,9],[11,4,6,8,5,10]].forEach((list,col)=>{
+ for(const j of list)slots[j]=button(box.querySelectorAll('aside')[col],'',()=>{
+ selected=selected===j?-1:j;refresh();
+ if(selected>=0)drawer.scrollIntoView({block:'nearest'})
+ })
  });
- b.style.color=kindColor[set.kind]
+ function options(){
+ drawer.replaceChildren();
+ const j=selected;if(j<0)return;
+ function heading(text){const b=document.createElement('b');b.textContent=text;drawer.append(b)}
+ function item(name,details,on,action,locked=false){
+ const b=button(drawer,'',()=>{action();refresh()});
+ b.innerHTML=name+'<span>'+details+'</span>';b.disabled=locked;
+ b.classList.toggle('active',on);b.setAttribute('aria-pressed',on)
  }
- const adjust=guard.map((_,j)=>button(dock,'',()=>{guard[j]=(guard[j]+2)%7-1;refresh()}));
- const info=document.createElement('div');dock.append(info);
- const rows=parts.map((part,j)=>[
- button(box,'',()=>{kit[j]=(kit[j]+1)%(j===6||recovered>=10*(j+1)?3:2);skin[j]=(i+kit[j])%3;refresh()}),
- button(box,'',()=>{skin[j]=(skin[j]+1)%3;refresh()})
- ]);
+ heading(labels[j]+' · '+(j===11?'套用外觀、左盾、右武器與防具':'選擇裝備'));
+ if(j<7){
+ const [,a,x,z,y]=parts[j];
+ ['原裝',a,z].forEach((n,k)=>{
+ const locked=k===2&&j!==6&&recovered<10*(j+1);
+ item(n,locked?'擊破 '+10*(j+1)+' 解鎖':['基礎性能',x,y][k],kit[j]===k,()=>{kit[j]=k;skin[j]=(i+k)%3},locked)
+ });
+ heading('獨立外觀 · 不影響性能');
+ series.forEach((name,k)=>item(name,labels[j],skin[j]===k,()=>skin[j]=k))
+ }else if(j<9){
+ arsenal.forEach((w,k)=>item(w.weapon,kindName[w.kind]+' · 射程 '+Math.round(w.reach*(1+.1*kit[0]))+'<br>'+(k===4?'空手':'占用 '+pair.filter(id=>id===k).length+'/2'),pair[j-7]===k,()=>pair[j-7]=k))
+ }else if(j<11){
+ const n=j-9;
+ item('卸下','無加成',guard[n]===-1,()=>guard[n]=-1);
+ packages.forEach((set,k)=>item(set.name,kindName[set.kind]+(n?' '+set.shield:' '+Math.round(set.armor*100)+'%'),guard[n]===k,()=>guard[n]=k))
+ }else packages.forEach((set,k)=>item(set.name+' · '+kindName[set.kind],types[set.slot].name+'<br>'+arsenal[set.weapon].weapon,match(k),()=>{
+ skin.fill(set.slot);pair.splice(0,2,3,set.weapon);guard.fill(k)
+ }))
+ }
+ function match(k){return guard.every(n=>n===k)&&pair[0]===3&&pair[1]===packages[k].weapon&&skin.every(n=>n===packages[k].slot)}
  const end=document.createElement('div');end.className='controls';box.append(end);
  button(end,'恢復原裝',()=>{kit.fill(0);guard.fill(-1);skin.fill(i);pair.splice(0,2,4,i);refresh()});
  button(end,'取消',()=>chooseStage(t));
  button(end,'儲存套用',()=>{kits[i]=kit;wardrobe[i]=skin;mounts[i]=pair;protection[i]=guard;saveBay();chooseStage(t)}).className='active';
  function refresh(){
  const v=specs(t,kit,pair);
- adjust.forEach((b,j)=>{
- const set=packages[guard[j]];
- b.textContent=(j?'盾':'甲')+' · '+(set?set.name+kindName[set.kind]+' '+(j?set.shield:Math.round(set.armor*100)+'%'):'未裝備')+' ↻';
- b.style.color=set?kindColor[set.kind]:white
+ const m=packages.findIndex((_,k)=>match(k));
+ slots.forEach((b,j)=>{
+ const set=packages[guard[j-9]],arm=v.hands[j-7];
+ const name=j<7?series[skin[j]]+'·'+['原裝',parts[j][1],parts[j][3]][kit[j]]:j<9?arm.weapon.weapon:j<11?(set?set.name+kindName[set.kind]:'未裝備'):m<0?'自由混搭':packages[m].name;
+ b.style.setProperty('--tone',j<7?types[skin[j]].color:arm?kindColor[arm.weapon.kind]:set?kindColor[set.kind]:'#ffd081');
+ b.classList.toggle('active',selected===j);b.setAttribute('aria-expanded',selected===j);
+ b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="'+paths[j]+'"/></svg>'+labels[j]+'<span>'+name+'</span>'
  });
- switches.forEach((b,n)=>{
- const a=v.hands[n],id=pair[n];
- b.style.borderColor=a.weapon.color;
- b.innerHTML=(n?'右手':'左手')+' · '+a.weapon.weapon+' ↻<span>'+kindName[a.weapon.kind]+' '+damageText(a.damage)+' ／ '+a.rate+' 秒<br>射程 '+a.reach+' · '+(id===4?'無占用':'占用 '+pair.filter(x=>x===id).length+'/2')+'</span>'
- });
- info.textContent='點按各手切換 · '+(v.dual?'雙攻擊武器各 65%':'各手傷害 100%')+' · 自動攻擊';
- box.querySelector('b').textContent=['背面','右後','右側','右前','正面','左前','左側','左後'][fitting.dir]+' · '+(fitting.run?'跑步':'待機');
+ box.querySelector('.direction').textContent=['背面','右後','右側','右前','正面','左前','左側','左後'][fitting.dir]+' · '+(fitting.run?'跑步':'待機');
  controls[1].textContent=fitting.run?'看待機':'看跑步';
- box.querySelector('.stats').innerHTML='HP '+v.hp+'　移速 '+v.speed+'<br>飛彈 '+v.rockets+'　拾取 '+v.range+'<br>回收 '+recovered+'/60 · '+(saved?'本機儲存':'僅本次有效');
- rows.forEach(([b,c],j)=>{
- const [slot,a,x,z,y]=parts[j],n=kit[j],goal=10*(j+1);
- b.classList.toggle('active',!!n);
- b.innerHTML=slot+' · '+['原裝',a,z][n]+'<span>'+['基礎性能',x,y][n]+(j!==6&&recovered<goal?' · '+goal+' 擊破解鎖 '+z:'')+'</span>';
- c.textContent=series[skin[j]]+' ↻';c.style.color=types[skin[j]].color;c.setAttribute('aria-label',slot+'外觀 '+series[skin[j]])
- });
+ const [armor,shield]=guard.map(k=>packages[k]);
+ box.querySelector('.readout').innerHTML='<strong>HP '+v.hp+'　移速 '+v.speed+'　飛彈 '+v.rockets+'　拾取 '+v.range+'</strong><br>'+
+ (armor?kindName[armor.kind]+'甲 '+Math.round(armor.armor*100)+'%':'無護甲')+'　'+(shield?kindName[shield.kind]+'盾 '+shield.shield:'無護盾')+'　接觸傷害 '+v.contact+'<br>'+
+ v.hands.map((a,n)=>(n?'右':'左')+'手 · '+kindName[a.weapon.kind]+'　傷害 '+damageText(a.damage)+' ／ '+a.rate+' 秒　射程 '+a.reach).join('<br>')+'<br>'+
+ (v.dual?'雙持各 65%':'各手 100%')+'　回收 '+recovered+'/60　'+(saved?'本機儲存':'僅本次有效');
+ options();
  drawBay(performance.now()/1000)
  }
  refresh()
