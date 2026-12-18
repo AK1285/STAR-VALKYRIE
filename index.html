@@ -73,6 +73,11 @@ section:has(.bay) h1{font-size:20px;margin:4px}
 .bay>.controls{position:sticky;bottom:0;background:#081428;padding:5px;margin:0}
 @media(max-height:520px){.fit canvas{max-width:212px;margin:auto}}
 #salvage{position:fixed;top:23%;left:50%;transform:translateX(-50%);background:#10283aee;color:#ffcb81;padding:9px 15px;border-radius:12px;white-space:nowrap;pointer-events:none}
+.trial>div{display:flex;gap:5px;flex-wrap:wrap;padding:8px 0}
+.trial b{width:100%;text-align:left;color:#b9cfe4;font-size:13px}
+.trial div button{flex:1;padding:9px 1px;font-size:13px;margin:0;min-height:44px}
+.trial [aria-pressed=true],.trial>button:first-of-type{background:#124754;border-color:#61ffe8;color:#80fff0}
+.trial p{font:13px/1.6 system-ui;color:#bacde1;text-align:left}
 </style>
 <canvas id="field"></canvas>
 <header>
@@ -198,7 +203,7 @@ function resolveDamage(target,raw,kind){
  if(target.shield[kind]<1e-9)target.shield[kind]=0;
  const amount=Math.min(target.hp,(raw-absorbed)*(1-target.armor[kind]));
  target.hp-=amount;
- if(target.hp<1e-9)target.hp=0;
+ if(target.hp<1e-9)target.hp=bossTrial&&(target===p||target.boss)?target.maxHp:0;
  return {amount,absorbed}
 }
 function defenseLabel(shield){
@@ -536,18 +541,51 @@ function hangar(t){
  }
  refresh()
 }
+// Test settings are session-only. The boss is rolled once, moves and forms per attack.
+let bossTrial=null;
+const trialPrefs={model:-1,move:-1,form:-1,status:0};
+function trialSetup(t){
+ menu('trial','BOSS 測試設定',[]);
+ const box=$('options');box.className='trial';
+ const groups=[
+ ['model','BOSS',['隨機',...bossModels.map(e=>e.name)],-1],
+ ['move','攻擊類型',['隨機',...bossMoves.map(m=>m.name+'<br>'+m.cd+' 秒')],-1],
+ ['form','攻擊模式',['隨機',...attackForms],-1],
+ ['status','命中減益',['原規則','緩速','降低輸出','無'],0]
+ ];
+ for(const [key,label,items,offset] of groups){
+ const row=document.createElement('div');
+ row.innerHTML='<b>'+label+'</b>';box.append(row);
+ items.forEach((name,n)=>{
+ const b=document.createElement('button');b.innerHTML=name;row.append(b);
+ b.setAttribute('aria-pressed',trialPrefs[key]===n+offset);
+ b.onclick=()=>{
+ trialPrefs[key]=n+offset;
+ for(const other of row.querySelectorAll('button'))other.setAttribute('aria-pressed',other===b)
+ }
+ })
+ }
+ const note=document.createElement('p');
+ note.textContent='隨機 BOSS 每次開場抽選，招式與模式每次出招抽選。雙方生命歸零時回滿，無小怪、無掉落。可暫停重新設定。';
+ box.append(note);
+ for(const [label,action] of [['開始測試',()=>reset(t,0,{...trialPrefs})],['返回關卡',()=>chooseStage(t)]]){
+ const b=document.createElement('button');b.textContent=label;b.onclick=action;box.append(b)
+ }
+}
 function chooseStage(t){
  previews.length=0;
  menu('stage',t.name+' · 選擇關卡',[
  ['一般無限制關卡','持續迎敵、拾取經驗與升級',()=>reset(t,0)],
  ...[1,3,5].map(n=>['DPS 測試 · '+n+' 個木樁',n===1?'固定單一目標':'固定橫排　'+'◎　'.repeat(n).trim(),()=>reset(t,n)]),
+ ['BOSS 測試','單獨迎戰 · 自訂招式、模式與減益',()=>trialSetup(t)],
  ['機娘整備庫','已改裝 '+[0,1,2,4,5].filter(j=>kitOf(t)[j]||wardrobe[types.indexOf(t)][j]!==types.indexOf(t)).length+' / 5　·　左右手武裝與換裝'+(saved?'':' · 僅本次有效')+'',()=>hangar(t)],
  ['返回選角','',choose],
  [defenseLabel(true),'木樁護盾 · 暫定每類各 30 點，僅吸收同類傷害',()=>{shieldMode=(shieldMode+1)%4;chooseStage(t)}],
  [defenseLabel(false),'木樁護甲 · 暫定同類減傷 25%，護盾先吸收',()=>{armorMode=(armorMode+1)%4;chooseStage(t)}]
  ]);
 }
-function reset(t=type,count=0){
+function reset(t=type,count=0,trial=null){
+ bossTrial=trial;
  hostile=[];dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
  $('hint').innerHTML=count?'點護盾或護甲切換，切換與重置會補滿護盾並清零<br>傷害與 DPS 僅計扣血量 · 光束藍色／物理橘色':battleHint;
  type=t;effects=[];previews.length=0;
@@ -567,6 +605,9 @@ function reset(t=type,count=0){
  if(count){
  p.facing=0;
  for(let i=0;i<count;i++)enemies.push({dummy:true,recent:0,total:0,x:(i-(count-1)/2)*60,y:-160,hp:Infinity,flash:0});
+ }else if(bossTrial){
+ p.facing=0;nextBoss=0;spawnBoss();
+ $('hint').textContent='單體測試 · 雙方倒下即回滿生命 · 暫停可更換設定'
  }else{
  const initialCount=16;
  for(let i=0;i<initialCount;i++)addEnemy(i*tau/initialCount+.24,155+Math.random()*65);
@@ -585,10 +626,14 @@ function menu(state,title,choices){
  }));
 }
 function pause(){
- if(mode==='play')menu('pause',dummyCount?'測試暫停':'戰鬥暫停',[
- [dummyCount?'繼續測試':'繼續戰鬥','',resume],
+ if(mode==='play')menu('pause',dummyCount||bossTrial?'測試暫停':'戰鬥暫停',[
+ [dummyCount||bossTrial?'繼續測試':'繼續戰鬥','',resume],
  ['重新選擇機型','結束本局並重新出擊',choose],
  ['更換關卡','結束本局，保留機型',()=>chooseStage(type)],
+ ...(bossTrial?[
+ ['更改測試設定','重新選擇 BOSS、招式與減益',()=>trialSetup(type)],
+ ['重新測試','重置生命、冷卻、強化與位置',()=>reset(type,0,bossTrial)]
+ ]:[]),
  ...(dummyCount?[['重新測試','重置位置、時間與 DPS',()=>reset(type,dummyCount)]]:[])
  ]);
  else if(mode==='pause')resume();
@@ -980,10 +1025,13 @@ function announceBoss(msg){
  bossNotice=msg;bossNoticeEnd=elapsed+2.8
 }
 function spawnBoss(){
- const wave=nextBoss/60,model=bossModels[(wave-1)%2],hp=210+45*(wave-1);
+ const wave=bossTrial?1:nextBoss/60;
+ const index=bossTrial?(bossTrial.model<0?Math.floor(Math.random()*bossModels.length):bossTrial.model):(wave-1)%bossModels.length;
+ const model=bossModels[index],hp=210+45*(wave-1);
  const e={...defenses(),...model,boss:true,wave,born:nextBoss,stacks:0,hp,maxHp:hp,flash:0,
  x:p.x+(wave%2?1:-1)*Math.min(110,w*.24),y:p.y-218,cooldowns:[0,0,0],ready:nextBoss+3,open:0,cast:null};
- enemies.push(e);nextBoss+=60;
+ if(bossTrial){e.x=p.x;e.y=p.y-116;e.ready=1.5}
+ enemies.push(e);nextBoss=bossTrial?Infinity:nextBoss+60;
  announceBoss('BOSS 降臨  /  '+e.name+'　弱 '+kindName[e.weak])
 }
 function bossStacks(age){return Math.max(0,Math.min(10,Math.floor((age+1e-7-30)/10)+1))}
@@ -1010,6 +1058,9 @@ const bossMoves=[
 const attackForms=['立即','蓄力','追蹤'];
 let hostile=[];
 function rollBoss(e){
+ if(bossTrial&&bossTrial.move>=0){
+ const id=bossTrial.move;return e.cooldowns[id]<=elapsed+1e-7?id:-1
+ }
  // 抽到冷卻中的招式就從其餘招式重抽，三招都在冷卻時等待。
  const bag=[0,1,2];
  while(bag.length){
@@ -1032,7 +1083,7 @@ function releaseBoss(e,a){
 function castBoss(e,id,form){
  const m=bossMoves[id],charge=form===1,slam=e.kind==='physical',angle=Math.atan2(e.dy,e.dx);
  const angles=id===0?[angle]:id===1?[angle-.28,angle,angle+.28]:[angle-.42,angle,angle+.42];
- const debuff=form===0||form===2&&Math.random()<.5?(Math.random()<.5?'slow':'weakAttack'):null;
+ const debuff=bossTrial?.status?[null,'slow','weakAttack',null][bossTrial.status]:form===0||form===2&&Math.random()<.5?(Math.random()<.5?'slow':'weakAttack'):null;
  e.cooldowns[id]=elapsed+m.cd;
  const a=e.cast={id,form,kind:e.kind,dx:e.dx,dy:e.dy,angles,
  x:charge&&slam?p.x:e.x,y:charge&&slam?p.y:e.y,r:m.r,width:m.width,length:charge?540:m.range,
@@ -1080,7 +1131,7 @@ function tickBoss(e,dt){
  if(elapsed>=e.ready&&d<430){
  const id=rollBoss(e);
  if(id>=0){
- castBoss(e,id,Math.floor(Math.random()*3));
+ castBoss(e,id,bossTrial&&bossTrial.form>=0?bossTrial.form:Math.floor(Math.random()*3));
  return
  }
  }
@@ -1155,6 +1206,11 @@ function bossHud(){
  '<br><span style="color:'+kindColor[e.weak]+'">弱 '+kindName[e.weak]+'</span>　'+state+'　↑'+e.stacks+'/10 · '+left
  }
  if(status)text+=(text?'<br>':'')+'<span style="color:#ffadff">'+status+'</span>';
+ if(bossTrial&&e){
+ const a=e.cast;
+ text+='<br>測試 · '+(bossMoves[bossTrial.move]?.name||'隨機招式')+' ／ '+(attackForms[bossTrial.form]||'隨機模式')+' ／ '+['原規則','緩速','降低輸出','無減益'][bossTrial.status];
+ if(a?.debuff)text+=' ◆ '+(a.debuff==='slow'?'緩速':'降低輸出')
+ }
  if(panel.dataset.text!==text){panel.dataset.text=text;panel.innerHTML=text}
 }
 function update(dt){
@@ -1165,7 +1221,7 @@ function update(dt){
  elapsed+=dt;p.inv-=dt;move(dt);
  updateHostile(dt);if(mode!=="play")return;
  if(!dummyCount&&elapsed+1e-7>=nextBoss)spawnBoss();
- if(!dummyCount&&(spawn-=dt)<=0){
+ if(!dummyCount&&!bossTrial&&(spawn-=dt)<=0){
  const a=Math.random()*tau;
  const edge=h/2-Math.sign(Math.sin(a))*footOffset;
  addEnemy(a,35+Math.min(w/2/Math.abs(Math.cos(a)),edge/depth/Math.abs(Math.sin(a))));
@@ -1665,7 +1721,7 @@ function render(){
  c.fillText(pairLabel(p),w/2,43+h/2+10);
  $('life').textContent='HP '+damageText(p.hp);$('hp').style.width=100*p.hp/p.maxHp+'%';
  $('level').textContent='LV.'+p.lv+' '+p.xp+'/'+p.need;$('xp').style.width=p.xp/p.need*100+'%';
- $('score').textContent=dummyCount?'木樁 ×'+dummyCount:'擊破 '+kills;
+ $('score').textContent=dummyCount?'木樁 ×'+dummyCount:bossTrial?'測試':'擊破 '+kills;
  $('clock').textContent=[elapsed/60,elapsed%60].map(n=>String(Math.floor(n)).padStart(2,'0')).join(':');
  bossHud();
  $('hint').hidden=elapsed>12;
