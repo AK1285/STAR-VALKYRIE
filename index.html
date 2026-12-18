@@ -490,7 +490,7 @@ function recoverPart(){
 let fitting;
 function drawBay(time){
  const {ctx,t,dir,run,skin,kit}=fitting;
- const step=time*cadence(t)*[11,10,9][types.indexOf(t)];
+ const step=time*runCadence*[11,10,9][types.indexOf(t)];
  ctx.clearRect(0,0,320,320);
  ctx.fillStyle='#55e8d528';ctx.beginPath();ctx.ellipse(160,284,92,17,0,0,Math.PI*2);ctx.fill();
  ctx.drawImage(dollFrame(t,dir,poseIndex(time,run,step),skin,kit,fitting.guard,fitting.pair),0,run?0:Math.sin(time*3)*4,320,320)
@@ -797,7 +797,7 @@ function animationPose(t,time,dir,running,step){
  return dollFrame(t,dir,poseIndex(time,running,step));
 }
 // Shared cadence for the preview and battle. Movement speed is independent.
-const cadence=t=>t===types[1]?.84:.5;
+const runCadence=.5;
 function move(dt){
  const held=(a,b)=>Number(keys.has(a)||keys.has(b));
  let x=held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),y=held('KeyS','ArrowDown')-held('KeyW','ArrowUp');
@@ -818,7 +818,7 @@ function move(dt){
  p.lean.x+=(x/norm-p.lean.x)*blend;
  p.lean.y+=(y/norm-p.lean.y)*blend;
  p.running=Math.hypot(x,y)>0;
- p.stride=p.running?(p.stride+Math.hypot(x,y)*step*cadence(type)/[19,18,17][types.indexOf(type)])%4:0;
+ p.stride=p.running?(p.stride+Math.hypot(x,y)*step*runCadence/[19,18,17][types.indexOf(type)])%4:0;
  p.x+=x*step;p.y+=y*step;
 }
 function checkLevel(){
@@ -1600,7 +1600,7 @@ function pilot(t=type,time=elapsed,preview=false,lean=p.lean){
  const {x,y}=lean,power=Math.hypot(x,y);
  const running=preview?power>.1:p.running;
  const dir=preview?(running?direction8(x,y):4):p.facing;
- const step=preview?time*cadence(t)*[11,10,9][types.indexOf(t)]:p.stride;
+ const step=preview?time*runCadence*[11,10,9][types.indexOf(t)]:p.stride;
  const body=animationPose(t,time,dir,running,step);
  c.save();
  c.save();c.scale(1,.32);
@@ -1608,9 +1608,8 @@ function pilot(t=type,time=elapsed,preview=false,lean=p.lean){
  c.restore();
  // Movement exhaust hidden.
  c.save();
- const bob=running?(t===types[1]?-1.6*Math.sin(step*Math.PI/2)**2:0):Math.sin(time*3)*1.4;
+ const bob=running?0:Math.sin(time*3)*1.4;
  c.translate(x*3,y*2+bob-footOffset);
- if(t===types[1]&&running)c.rotate(.022*Math.sin(step*Math.PI/2));
  c.rotate(x*(blade ? .075 : rail ? .035 : .05));
  c.imageSmoothingQuality='high';
  c.drawImage(body,-48,-48,96,96);
