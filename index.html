@@ -138,10 +138,37 @@ const packages=['熔光','星流','極光','裂鋼','獵隼','穿星'].map((name
  arsenal[weapon].slot=slot;
  return {name,slot,kind,weapon,armor:[.25,.2,.15][slot],shield:[35,30,25][slot]}
 });
+// Boss loot is shared by all pilots. Keep original inventory indices stable.
+const lootChance=.5,owned=new Set(),relics=[];
+for(const [base,name,title] of [[3,'巨神','熔核戰斧'],[1,'稜鏡','稜光星彈']]){
+ const k=packages.length,template=packages[base],w=arsenal[template.weapon];
+ const weapon=arsenal.length;
+ arsenal.push({...w,weapon:title,damage:w.damage*1.2,color:base===3?'#ff6839':'#eb82ff'});
+ packages.push({...template,name,weapon,armor:template.armor+.05,shield:template.shield+15});
+ [title,name+'護甲',name+'護盾'].forEach((label,part)=>{
+ relics.push({id:template.kind+'-'+part,label,part,k,weapon,kind:template.kind})
+ })
+}
+function unlocked(k,part){
+ const item=relics.find(r=>r.k===k&&r.part===part);
+ return !item||owned.has(item.id)
+}
+function hasWeapon(id){return !relics.some(r=>!r.part&&r.weapon===id&&!owned.has(r.id))}
+function awardBoss(e){
+ const pool=relics.filter(r=>r.kind===e.kind&&!owned.has(r.id));
+ let message='擊破 '+e.name+' · 掉落 12 EXP 晶片';
+ if(!pool.length)message+=' · 此套已集齊';
+ else if(Math.random()<lootChance){
+ const r=pool[Math.floor(Math.random()*pool.length)];
+ owned.add(r.id);saveBay();
+ message+=' · ★ '+r.label+(saved?' 已入庫':' 僅本次有效')
+ }else message+=' · 未掉落裝備';
+ $('salvage').textContent=message;noticeUntil=elapsed+5
+}
 const protection=types.map(()=>[-1,-1]);
 const weaponIds=types.map((_,i)=>i);
 function loadWeapon(data,i,fallback){
- const valid=id=>Number.isInteger(id)&&!!arsenal[id];
+ const valid=id=>Number.isInteger(id)&&!!arsenal[id]&&hasWeapon(id);
  const id=data.weaponIds?.[i];
  if(valid(id))return id;
  // Migrate old loadouts, preferring an offensive weapon and then the right hand.
@@ -442,6 +469,17 @@ function dollFrame(t,d,k,look=wardrobe[types.indexOf(t)],gear=kitOf(t),guard=pro
  if(guard[1]>=0)plate(kindColor[packages[guard[1]].kind],0,-r-3,r+3,0,0,r+3,-r-3,0);
  plate(palette[u][2],0,-r+2,r-2,0,0,r-2,2-r,0);g.restore();
  if(framesByLook.size>=72)framesByLook.delete(framesByLook.keys().next().value);
+ // Matching luminous hardpoints for equipped boss pieces.
+ {
+ [arsenal[weaponId],packages[guard[0]],packages[guard[1]]].forEach((part,n)=>{
+ if(!part||(n?guard[n-1]<6:weaponId<8))return;
+ g.save();g.translate([158,104,50][n],[128,134,128][n]);
+ g.shadowColor=part.kind==='physical'?'#ff7137':'#db64ff';g.shadowBlur=12;
+ g.fillStyle='#131b38';g.strokeStyle=g.shadowColor;g.lineWidth=2;
+ g.beginPath();g.moveTo(0,-10);g.lineTo(7,0);g.lineTo(0,10);g.lineTo(-7,0);g.closePath();g.fill();g.stroke();
+ g.fillStyle='#fff6c9';g.fillRect(-1.5,-4,3,8);g.restore()
+ })
+ }
  framesByLook.set(key,a);return a
 }
 function poseIndex(time,running,step){
@@ -455,12 +493,13 @@ try{
  const data=JSON.parse(localStorage.getItem(saveKey));
  if(Number.isSafeInteger(data?.kills)&&data.kills>=0){
  recovered=data.kills;
+ if(Array.isArray(data.loot))for(const r of relics)if(data.loot.includes(r.id))owned.add(r.id);
  kits.forEach((kit,i)=>kit.forEach((_,j)=>{
  const v=data.kits?.[i]?.[j];
  if(v===1||v===2&&(j===6||recovered>=10*(j+1)))kit[j]=v;
  if(j===6){
  const savedGuard=data.protection?.[i];
- if(Array.isArray(savedGuard)&&savedGuard.length===2&&savedGuard.every(n=>Number.isInteger(n)&&n>=-1&&n<6))protection[i]=savedGuard.slice();
+ if(Array.isArray(savedGuard)&&savedGuard.length===2&&savedGuard.every((n,j)=>Number.isInteger(n)&&n>=-1&&n<packages.length&&unlocked(n,j+1)))protection[i]=savedGuard.slice();
  weaponIds[i]=loadWeapon(data,i,(i+kit[6])%3);
  }
  const style=data.wardrobe?.[i]?.[j];wardrobe[i][j]=[0,1,2].includes(style)?style:(i+kit[j])%3;
@@ -473,7 +512,7 @@ function unifyBody(kit,skin){
 }
 kits.forEach((kit,i)=>unifyBody(kit,wardrobe[i]));
 function saveBay(){
- try{localStorage.setItem(saveKey,JSON.stringify({kills:recovered,kits,wardrobe,weaponIds,protection}));saved=true}catch{saved=false}
+ try{localStorage.setItem(saveKey,JSON.stringify({loot:[...owned],kills:recovered,kits,wardrobe,weaponIds,protection}));saved=true}catch{saved=false}
 }
 function kitOf(t){return kits[types.indexOf(t)]}
 function specs(t,loadout=kitOf(t),weaponId=weaponIds[types.indexOf(t)]){
@@ -526,12 +565,26 @@ function hangar(t){
  });
  function options(){
  drawer.replaceChildren();
- const j=selected;if(j<0)return;
+ const j=selected;trophies.classList.toggle('active',j===12);if(j<0)return;
  function heading(text){const b=document.createElement('b');b.textContent=text;drawer.append(b)}
  function item(name,details,on,action,locked=false){
  const b=button(drawer,'',()=>{action();refresh()});
  b.innerHTML=name+'<span>'+details+'</span>';b.disabled=locked;
  b.classList.toggle('active',on);b.setAttribute('aria-pressed',on)
+ }
+ if(j===12){
+ heading('一般生存 · 擊破有 '+Math.round(lootChance*100)+'% 機率自動入庫 · 點選試裝後儲存套用');
+ for(const r of relics){
+ const set=packages[r.k],w=arsenal[r.weapon],have=owned.has(r.id);
+ if(!r.part)heading(bossModels.find(b=>b.kind===r.kind).name+' · '+kindName[r.kind]);
+ const on=r.part?guard[r.part-1]===r.k:fitting.weaponId===r.weapon;
+ const desc=r.part===1?'減傷 '+Math.round(set.armor*100)+'%':r.part===2?'護盾 '+set.shield:'傷害 '+damageText(w.damage)+' ／ '+w.rate+' 秒 · 射程 '+Math.round(w.reach*(1+.1*kit[0]));
+ item((on?'已裝備 · ':have?'★ ':'未取得 · ')+r.label,desc,on,()=>{
+ if(r.part)guard[r.part-1]=r.k;
+ else{fitting.weaponId=r.weapon;skin[2]=set.slot;if(fitting.visible!=null)fitting.visible|=64}
+ },!have)
+ }
+ return
  }
  heading(labels[j]+' · '+(j===11?'套用外觀、武器與防具':'選擇裝備'));
  if(j<7){
@@ -543,16 +596,22 @@ function hangar(t){
  heading(j===1?'整套外觀 · 軀幹與四肢同步':j===0?'頭裝配色 · 保留臉與髮型':'外掛造型 · 不影響性能');
  series.forEach((name,k)=>item(name,labels[j],skin[j]===k,()=>skin[j]=k))
  }else if(j<9){
- arsenal.forEach((w,k)=>item(w.weapon,kindName[w.kind]+' · 射程 '+Math.round(w.reach*(1+.1*kit[0]))+'<br>傷害 '+w.damage+' ／ '+w.rate+' 秒',fitting.weaponId===k,()=>fitting.weaponId=k))
+ arsenal.forEach((w,k)=>hasWeapon(k)&&item((k>=8?"★ ":"")+w.weapon,kindName[w.kind]+' · 射程 '+Math.round(w.reach*(1+.1*kit[0]))+'<br>傷害 '+w.damage+' ／ '+w.rate+' 秒',fitting.weaponId===k,()=>fitting.weaponId=k))
  }else if(j<11){
  const n=j-9;
  item('卸下','無加成',guard[n]===-1,()=>guard[n]=-1);
- packages.forEach((set,k)=>item(set.name,kindName[set.kind]+(n?' '+set.shield:' '+Math.round(set.armor*100)+'%'),guard[n]===k,()=>guard[n]=k))
- }else packages.forEach((set,k)=>item(set.name+' · '+kindName[set.kind],types[set.slot].name+'<br>'+arsenal[set.weapon].weapon,match(k),()=>{
+ packages.forEach((set,k)=>unlocked(k,n+1)&&item((k>=6?"★ ":"")+set.name,kindName[set.kind]+(n?' '+set.shield:' '+Math.round(set.armor*100)+'%'),guard[n]===k,()=>guard[n]=k))
+ }else packages.forEach((set,k)=>[0,1,2].every(part=>unlocked(k,part))&&item(set.name+' · '+kindName[set.kind],types[set.slot].name+'<br>'+arsenal[set.weapon].weapon,match(k),()=>{
  skin.fill(set.slot);fitting.weaponId=set.weapon;guard.fill(k)
  }))
  }
  function match(k){return guard.every(n=>n===k)&&fitting.weaponId===packages[k].weapon&&skin.every(n=>n===packages[k].slot)}
+ const trophies=button(box,'★ BOSS 戰利品　'+owned.size+' / '+relics.length,()=>{
+ selected=selected===12?-1:12;refresh();
+ if(selected===12)drawer.scrollIntoView({block:'nearest'})
+ });
+ trophies.style.cssText='width:100%;color:#ffd887;border-color:#b78945;margin:5px 0';
+ drawer.before(trophies);
  const end=document.createElement('div');end.className='controls';box.append(end);
  button(end,'恢復原裝',()=>{kit.fill(0);guard.fill(-1);skin.fill(i);fitting.weaponId=i;refresh()});
  button(end,'取消',()=>chooseStage(t));
@@ -1051,7 +1110,7 @@ function strike(e,damage,source){
  e.hitColor=kindColor[weapon.kind];
  impacts.push({x:e.x,y:e.y,weapon,hand:source?.hand||0,age:0,angle,damage:amount,absorbed,dead:e.hp<=0,seed:Math.random()*tau});
  if(impacts.length>128)impacts.shift();
- if(e.hp<=0){if(e.boss)announceBoss("BOSS 擊破　"+e.name);if(pair?.rewarded.has(e.slot))return;pair?.rewarded.add(e.slot);kills++;if(pair)return;recoverPart();gems.push({x:e.x,y:e.y,born:elapsed,xp:e.boss?12:1})}
+ if(e.hp<=0){if(e.boss)announceBoss("BOSS 擊破　"+e.name);if(pair?.rewarded.has(e.slot))return;pair?.rewarded.add(e.slot);kills++;if(pair)return;recoverPart();if(e.boss&&!bossTrial)awardBoss(e);gems.push({x:e.x,y:e.y,born:elapsed,xp:e.boss?12:1})}
 }
 const halfArc=Math.PI/24, enemyRadius=15;
 // Distance from the enemy center to the nearest point of the filled sector.
