@@ -121,15 +121,15 @@ window.onresize=resize;resize();
 // 原型假設：無限戰場、局內三選一、難度隨時間提高。數值均待測試。
 // 機型差異及射程為原型假設，射程以戰場座標計算。
 const types=[
- {kind:'beam',name:'近戰型',weapon:'扇形光刃',reach:175,speed:220,damage:2,rate:.48,color:'#ffad68',style:'瞄準最近敵人，掃擊 15° 內全體'},
- {kind:'beam',name:'中程型',weapon:'三重能量彈',reach:350,speed:180,damage:1,rate:.25,color:mint,style:'同時鎖定最近的 3 名敵人'},
- {kind:'beam',name:'遠程型',weapon:'貫穿光束',reach:500,speed:145,damage:4,rate:.95,color:'#c3a1ff',style:'自動瞄準能貫穿最多敵人的方向'}
+ {kind:'beam',name:'近戰型',weapon:'扇形光刃',reach:175,speed:220,damage:5,rate:.32,color:'#ffad68',style:'瞄準最近敵人，掃擊 15° 內全體'},
+ {kind:'beam',name:'中程型',weapon:'三重能量彈',reach:350,speed:180,damage:2.5,rate:.26,color:mint,style:'同時鎖定最近的 3 名敵人'},
+ {kind:'beam',name:'遠程型',weapon:'貫穿光束',reach:500,speed:145,damage:6,rate:.52,color:'#c3a1ff',style:'自動瞄準能貫穿最多敵人的方向'}
 ];
 let type=types[1],effects=[];
 // 第二階段試算：單一武器，空手暫用短距離單體拳擊。
 const arsenal=[...types,
- {kind:'physical',weapon:'折疊盾',damage:1.5,rate:.6,reach:95,color:'#6bbcff',style:'盾擊最近目標'},
- {kind:'physical',weapon:'空手拳擊',damage:1,rate:.4,reach:75,color:'#ffde89',style:'拳擊最近目標'}];
+ {kind:'physical',weapon:'折疊盾',damage:4,rate:.42,reach:95,color:'#6bbcff',style:'盾擊最近目標'},
+ {kind:'physical',weapon:'空手拳擊',damage:2.5,rate:.22,reach:75,color:'#ffde89',style:'拳擊最近目標'}];
 // 六組裝備，保留原本 0–4 的武器編號。防具可獨立混搭。
 const packages=['熔光','星流','極光','裂鋼','獵隼','穿星'].map((name,n)=>{
  const slot=n%3,kind=n<3?'beam':'physical';
@@ -480,7 +480,7 @@ function specs(t,loadout=kitOf(t),weaponId=weaponIds[types.indexOf(t)]){
  const [head,body,left,legs,pack,aux]=loadout;
  const weapon=arsenal[weaponId],reach=Math.round(weapon.reach*(1+.1*head));
  const arm={weapon,hand:1,damage:weapon.damage,rate:weapon.rate,reach,cool:0};
- return {arm,weapon,contact:left===1?7:10,reach,hp:100+20*body,damage:weapon.damage,speed:t.speed+15*legs,rockets:pack+(left===2?1:0),range:120+40*aux};
+ return {arm,weapon,contact:left===1?7:10,reach,hp:100+20*body,damage:weapon.damage,speed:t.speed+15*legs,rockets:pack+(left===2?1:0),range:155+40*aux};
 }
 function recoverPart(){
  if(dummyCount||recovered>=60)return;
@@ -572,7 +572,7 @@ function hangar(t){
  controls[1].textContent=fitting.run?'看待機':'看跑步';
  const [armor,shield]=guard.map(k=>packages[k]);
  box.querySelector('.readout').innerHTML='<strong>HP '+v.hp+'　移速 '+v.speed+'　飛彈 '+v.rockets+'　拾取 '+v.range+'</strong><br>'+
- (armor?kindName[armor.kind]+'甲 '+Math.round(armor.armor*100)+'%':'無護甲')+'　'+(shield?kindName[shield.kind]+'盾 '+shield.shield:'無護盾')+'　接觸傷害 '+v.contact+'<br>'+
+ (armor?kindName[armor.kind]+'甲 '+Math.round(armor.armor*100)+'%':'無護甲')+'　'+(shield?kindName[shield.kind]+'盾 '+shield.shield:'無護盾')+'　接觸減傷 '+(v.contact===7?'30%':'0%')+'<br>'+
  v.weapon.weapon+' · '+kindName[v.weapon.kind]+'　傷害 '+damageText(v.arm.damage)+' ／ '+v.arm.rate+' 秒　射程 '+v.reach+'<br>回收 '+recovered+'/60　'+(saved?'本機儲存':'僅本次有效');
  options();
  drawBay(performance.now()/1000)
@@ -638,7 +638,7 @@ function reset(t=type,count=0,trial=null){
  bossSeed=trial?.seed||0;trialTime=0;shockwaves=[];hostile=[];dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
  $('hint').innerHTML=count?'點護盾或護甲切換，切換與重置會補滿護盾並清零<br>傷害與 DPS 僅計扣血量 · 光束藍色／物理橘色':battleHint;
  type=t;effects=[];previews.length=0;
- p={x:0,y:0,stride:0,running:false,facing:4,lean:{x:0,y:0},hp:100,inv:0,lv:1,xp:0,need:4,speed:t.speed,rockets:0,range:120};
+ p={x:0,y:0,stride:0,running:false,facing:4,lean:{x:0,y:0},hp:100,inv:0,lv:1,xp:0,need:9,haste:0,core:0,speed:t.speed,rockets:0,range:155};
  Object.assign(p,defenses(),specs(t));
  const [armor,shield]=protection[types.indexOf(t)].map(n=>packages[n]);
  if(armor)p.armor[armor.kind]=armor.armor;
@@ -659,7 +659,7 @@ function reset(t=type,count=0,trial=null){
  $('hint').textContent='單體測試 · 雙方倒下即回滿生命 · 暫停可更換設定'
  }else{
  const initialCount=16;
- for(let i=0;i<initialCount;i++)addEnemy(i*tau/initialCount+.24,155+Math.random()*65);
+ for(let i=0;i<initialCount;i++)addEnemy(i*tau/initialCount+.24,155+Math.random()*65,i%3);
  }
  clearDamageStats();
  resume();
@@ -825,29 +825,57 @@ function move(dt){
 }
 function checkLevel(){
  if(p.xp<p.need)return;
- p.xp-=p.need;p.need+=2;p.lv++;
+ p.xp-=p.need;p.lv++;p.need=7+2*(p.lv-1);
  const pool=[
- ['肩部飛彈','每輪增加 1 枚物理追蹤彈',()=>p.rockets++],
+ ['肩部飛彈 · '+p.rockets+'/5','每輪增加 1 枚物理追蹤彈',()=>p.rockets++],
  ...channels.flatMap(k=>[
  [kindName[k]+'護盾','增加 20 點，僅吸收'+kindName[k]+'傷害',()=>p.shield[k]+=20],
  [kindName[k]+'護甲','同類減傷增加 10 個百分點，上限 60%',()=>p.armor[k]=Math.min(.6,p.armor[k]+.1)]
  ]).filter(([name])=>!name.endsWith('護甲')||p.armor[name.startsWith('光束')?'beam':'physical']<.6),
- ['能源核心','武器與飛彈攻擊力 +20%',()=>{p.damage*=1.2;p.arm.damage*=1.2}],
- ['武器加速器','武器攻擊間隔縮短 20%（最低 0.08 秒）',()=>{p.arm.rate=Math.max(.08,p.arm.rate*.8)}],
+ ['能源核心 · '+p.core+'/5','武器與飛彈攻擊力 +20%',()=>{p.core++;p.damage*=1.2;p.arm.damage=p.damage}],
+ ['武器加速器 · '+p.haste+'/5','基礎間隔 −8% · 升級後 '+(p.weapon.rate*(1-.08*(p.haste+1))).toFixed(3)+' 秒',()=>{p.arm.rate=p.weapon.rate*(1-.08*++p.haste)}],
  ['腿部推進器','移速 +30',()=>p.speed+=30],
  ['磁力回收器','拾取半徑 +60',()=>p.range+=60],
  ['修復裝甲','回復 40 生命',()=>p.hp=Math.min(p.maxHp,p.hp+40)]
  ];
  if(p.hp===p.maxHp)pool.pop();
- menu('upgrade','LV. '+p.lv+'　選擇強化',Array.from({length:3},()=>pool.splice(Math.floor(Math.random()*pool.length),1)[0]));
+ // Keep a damage upgrade available until all three attack paths are complete.
+ const ranks={肩部飛彈:p.rockets,能源核心:p.core,武器加速器:p.haste};
+ const active=[];
+ for(const item of [...pool]){
+ const rank=ranks[item[0].split(' · ')[0]];
+ if(rank>=5)pool.splice(pool.indexOf(item),1);
+ else if(rank!==undefined)active.push(item)
+ }
+ const draw=list=>list.splice(Math.floor(Math.random()*list.length),1)[0];
+ const offers=[];
+ if(active.length){
+ const choice=draw(active);
+ pool.splice(pool.indexOf(choice),1);offers.push(choice)
+ }
+ while(offers.length<3)offers.push(draw(pool));
+ const slot=Math.floor(Math.random()*3);
+ [offers[0],offers[slot]]=[offers[slot],offers[0]];
+ menu('upgrade','LV. '+p.lv+'　選擇強化',offers);
 }
-function addEnemy(a,r){
+// 本作試算：每分鐘四段壓力，BOSS 進場時回到較疏的生成節奏。
+const mobBalance=[
+ {hp:2,speed:94,attack:6,kind:'physical'},
+ {hp:4,speed:62,attack:8,kind:'beam'},
+ {hp:3,speed:82,attack:9,kind:'physical'}
+];
+function waveStats(){
+ const minute=Math.floor(elapsed/60),phase=elapsed%60;
+ const gap=phase<12 ? .72 : phase<32 ? .53 : phase<50 ? .38 : .29;
+ return {gap:Math.max(.2,gap/(1+.12*minute)),extra:Math.floor(elapsed/35)+Math.max(0,minute-1),speed:Math.min(65,minute*9)}
+}
+function addEnemy(a,r,unit=Math.floor(Math.random()*3)){
  // 開局保留普通敵人，後續加入不同防禦。藍色核心為光束接觸傷害。
- const energy=Math.random()<.3,variant=elapsed>=45?Math.floor(Math.random()*5):0;
- const kind=energy?'beam':'physical';
+ const model=mobBalance[unit],variant=elapsed>=45?Math.floor(Math.random()*5):0;
+ const kind=model.kind;
  const defense=defenses(0,variant<=2?variant:0);
  if(variant>2)defense.shield[channels[variant-3]]=1;
- enemies.push({...defense,kind,x:p.x+Math.cos(a)*r,y:p.y+Math.sin(a)*r,hp:2+Math.floor(elapsed/45),speed:45+Math.random()*29+Math.min(70,elapsed*.45),flash:0});
+ enemies.push({...defense,kind,x:p.x+Math.cos(a)*r,y:p.y+Math.sin(a)*r,unit,hp:model.hp+waveStats().extra,speed:model.speed+waveStats().speed,flash:0});
 }
 function aim(s,t){
  const a=Math.atan2(t.y-s.y,t.x-s.x);s.dx=Math.cos(a);s.dy=Math.sin(a);
@@ -913,7 +941,7 @@ function strike(e,damage,source){
  e.hitColor=kindColor[weapon.kind];
  impacts.push({x:e.x,y:e.y,weapon,hand:source?.hand||0,age:0,angle,damage:amount,absorbed,dead:e.hp<=0,seed:Math.random()*tau});
  if(impacts.length>128)impacts.shift();
- if(e.hp<=0){if(e.boss)announceBoss("BOSS 擊破　"+e.name);kills++;recoverPart();gems.push({x:e.x,y:e.y})}
+ if(e.hp<=0){if(e.boss)announceBoss("BOSS 擊破　"+e.name);kills++;recoverPart();gems.push({x:e.x,y:e.y,born:elapsed,xp:e.boss?12:1})}
 }
 const halfArc=Math.PI/24, enemyRadius=15;
 // Distance from the enemy center to the nearest point of the filled sector.
@@ -1084,7 +1112,7 @@ function spawnBoss(slot=0){
  const config=bossTrial?.configs[slot],choice=config?.model;
  const wave=bossTrial?1:nextBoss/60;
  const index=bossTrial?(choice<0?Math.floor(bossRand()*bossModels.length):choice):(wave-1)%bossModels.length;
- const model=bossModels[index],hp=210+45*(wave-1);
+ const model=bossModels[index],hp=380+140*(wave-1);
  const e={...defenses(),...model,boss:true,wave,born:nextBoss,stacks:0,hp,maxHp:hp,flash:0,
  x:p.x+(wave%2?1:-1)*Math.min(110,w*.24),y:p.y-218,cooldowns:[0,0,0],ready:nextBoss+3,open:0,cast:null};
  if(bossTrial){
@@ -1388,7 +1416,7 @@ function update(dt){
  const a=Math.random()*tau;
  const edge=h/2-Math.sign(Math.sin(a))*footOffset;
  addEnemy(a,35+Math.min(w/2/Math.abs(Math.cos(a)),edge/depth/Math.abs(Math.sin(a))));
- spawn=Math.max(.18,.85-elapsed*.006);
+ spawn=waveStats().gap;
  }
  if(!dummyCount)enemies=enemies.filter(e=>e.boss||dist(e,p)<Math.hypot(w,h/depth)+200);
  enemies.sort((a,b)=>dist(a,p)-dist(b,p));
@@ -1412,7 +1440,7 @@ function update(dt){
  const step=dt*310;s.x+=s.dx*step;s.y+=s.dy*step;
  const hit=enemies.find(e=>e.hp>0&&dist(e,s)<18);
  if(!hit)return (s.life-=dt)>0;
- strike(hit,p.damage*3,s);
+ strike(hit,7*Math.pow(1.2,p.core),s);
  return false;
  });
  enemies=enemies.filter(e=>e.hp>0);
@@ -1429,14 +1457,14 @@ function update(dt){
  e.x+=e.dx*dt*e.speed;e.y+=e.dy*dt*e.speed;
  }
  if(dist(e,p)<30&&p.inv<=0){
- hurtPlayer(e,p.contact);e.x-=e.dx*55;e.y-=e.dy*55;
+ hurtPlayer(e,p.contact*mobBalance[e.unit].attack/10);e.x-=e.dx*55;e.y-=e.dy*55;
  if(p.hp<=0)return;
  }
  }
  gems=gems.filter(g=>{
  const d=dist(g,p);
- if(d<20){p.xp++;return false}
- if(d<p.range){aim(g,p);g.x+=g.dx*dt*440;g.y+=g.dy*dt*440}
+ if(d<20){p.xp+=g.xp;return false}
+ if(d<p.range+Math.min(340,Math.max(0,elapsed-g.born-3)*55)){aim(g,p);g.x+=g.dx*dt*440;g.y+=g.dy*dt*440}
  return d<2400;
  });
  checkLevel();
