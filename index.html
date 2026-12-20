@@ -218,7 +218,7 @@ function resolveDamage(target,raw,kind){
  if(target.shield[kind]<1e-9)target.shield[kind]=0;
  const amount=Math.min(target.hp,(raw-absorbed)*(1-target.armor[kind]));
  target.hp-=amount;
- if(target.hp<1e-9)target.hp=bossTrial&&(target===p||target.boss)?target.maxHp:0;
+ if(target.hp<1e-9)target.hp=bossTrial&&!pair&&(target===p||target.boss)?target.maxHp:0;
  return {amount,absorbed}
 }
 function defenseLabel(shield){
@@ -585,6 +585,55 @@ const newBossPrefs=(model=-1)=>({model,move:-1,form:-1,status:0});
 const singlePrefs=[newBossPrefs()],dualPrefs=[newBossPrefs(),newBossPrefs(1)];
 const trialSeeds=[{seed:0},{seed:0}];
 const statusNames=['原規則','緩速','降低輸出','無','隨機'];
+const pairNames=['普通','共鳴','同步擊破'];
+const pairRules=['擊破 A、B 即勝利，順序不限。','首隻擊破後，另一隻立即進入 P4，攻擊與移速增加 30%。','首隻擊破後 10 秒內擊破另一隻，逾時首隻以 50% 生命復活。'];
+const pairPref={rule:0};
+let pair=null;
+function pairResult(won){
+ const label=pairNames[pair.rule]+' · '+elapsed.toFixed(1)+' 秒'+(pair.rule===2?' · 復活 '+pair.revives+' 次':'');
+ menu(won?'victory':'dead',won?'雙 BOSS 擊破成功':'機體停機',[
+ ['重新測試',label,()=>reset(type,0,bossTrial)],
+ ['更改測試設定','保留 A、B 設定',()=>trialSetup(type,true)],
+ ['返回關卡','',()=>chooseStage(type)]
+ ])
+}
+function revivePair(){
+ if(!pair?.down||elapsed<=pair.until+1e-7)return;
+ const old=pair.down;
+ // A fresh target prevents old homing shots from reacquiring the revived boss.
+ const e={...old,hp:old.maxHp*.5,flash:0,cast:null,special:null,follow:null,retry:null,
+ revivedAt:elapsed,ready:elapsed+1.5,patternAt:elapsed+1.5,open:0,cooldowns:[0,0,0]};
+ if(dist(e,p)<140){
+ const spots=[];
+ for(let i=0;i<8;i++)spots.push(constrain({x:p.x+210*Math.cos(i*tau/8),y:p.y+210*Math.sin(i*tau/8)},46));
+ const other=enemies[0];
+ const score=v=>Math.min(dist(v,p),dist(v,other));
+ Object.assign(e,spots.sort((a,b)=>score(b)-score(a))[0])
+ }
+ enemies.push(e);pair.down=null;pair.revives++;
+ announceBoss('逾時 · '+(e.slot?'B':'A')+' 復活 · HP 50%')
+}
+function resolvePair(){
+ const fallen=enemies.filter(e=>e.boss&&e.hp<=0);
+ if(!fallen.length)return false;
+ const live=enemies.find(e=>e.boss&&e.hp>0);
+ if(!live){pairResult(true);return true}
+ if(pair.rule===1&&!live.rage){
+ live.rage=true;live.phase=4;live.power*=1.3;live.speed*=1.3;
+ live.patternAt=elapsed+.55;
+ announceBoss('共鳴暴走 · '+(live.slot?'B':'A')+' 進入 P4')
+ }else if(pair.rule===2){
+ pair.down=fallen[0];pair.until=elapsed+10
+ }
+ return false
+}
+function pairLabel(){
+ const prefix=pairNames[pair.rule]+' · ';
+ if(pair.down)return prefix+(pair.down.slot?'B':'A')+' 已倒下，剩 '+(Math.ceil(Math.max(0,pair.until-elapsed)*10)/10).toFixed(1)+' 秒';
+ const live=enemies.find(e=>e.hp>0);
+ if(live?.rage)return prefix+(live.slot?'B':'A')+' 暴走 · 攻擊與移速 +30%';
+ return prefix+(enemies.length===1?'剩 '+(live?.slot?'B':'A'):'擊破 A 與 B')
+}
 function trialSetup(t,dual=false){
  menu('trial',dual?'雙 BOSS 測試':'BOSS 測試設定',[]);
  const box=$('options');box.className='trial';
@@ -601,6 +650,12 @@ function trialSetup(t,dual=false){
  }
  })
  }
+ if(dual){
+ group(pairPref,'rule','擊破條件',pairNames);
+ const row=box.lastElementChild,help=document.createElement('p');
+ help.textContent=pairRules[pairPref.rule];box.append(help);
+ row.addEventListener('click',()=>{help.textContent=pairRules[pairPref.rule]})
+ }
  configs.forEach((pref,i)=>{
  if(dual){
  const h=document.createElement('h3');h.textContent='BOSS '+(i?'B':'A');box.append(h)
@@ -615,7 +670,7 @@ function trialSetup(t,dual=false){
  note.textContent='減益選「隨機」時，每次出招等機率抽緩速、降低輸出或無。選「原規則」則依攻擊模式決定。類型與模式皆隨機才啟用連招及專屬技（巨神衝撞、女皇彈幕）。固定種子可重測。';
  box.append(note);
  const end=document.createElement('address');end.className='trialEnd';box.append(end);
- for(const [label,action] of [['開始測試',()=>reset(t,0,{dual,seed:seed.seed,configs:configs.map(v=>({...v}))})],['返回關卡',()=>chooseStage(t)]]){
+ for(const [label,action] of [['開始測試',()=>reset(t,0,{dual,rule:dual?pairPref.rule:0,seed:seed.seed,configs:configs.map(v=>({...v}))})],['返回關卡',()=>chooseStage(t)]]){
  const b=document.createElement('button');b.textContent=label;b.onclick=action;end.append(b)
  }
  $('veil').scrollTop=0
@@ -687,7 +742,7 @@ function drawBoundary(){
 const fieldY=.58;
 function reset(t=type,count=0,trial=null){
  const [width,height]=arenas[count?"dummy":trial?(trial.dual?"duo":"solo"):"normal"];arena={x:width/2,y:height/2,cx:0,cy:0};lockZone=null;stageTime=0;
- bossTrial=trial;
+ bossTrial=trial;pair=trial?.dual?{rule:trial.rule??0,revives:0,down:null,rewarded:new Set()}:null;
  bossSeed=trial?.seed||0;trialTime=0;shockwaves=[];fields=[];hostile=[];dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
  $('hint').innerHTML=count?'點護盾或護甲切換，切換與重置會補滿護盾並清零<br>傷害與 DPS 僅計扣血量 · 光束藍色／物理橘色':battleHint;
  type=t;effects=[];previews.length=0;
@@ -709,7 +764,7 @@ function reset(t=type,count=0,trial=null){
  for(let i=0;i<count;i++)enemies.push({dummy:true,recent:0,total:0,x:(i-(count-1)/2)*60,y:-160,hp:Infinity,flash:0});
  }else if(bossTrial){
  p.facing=0;nextBoss=0;spawnBoss();if(bossTrial.dual)spawnBoss(1);
- $('hint').textContent='單體測試 · 雙方倒下即回滿生命 · 暫停可更換設定'
+ $('hint').textContent=pair?pairRules[pair.rule]:'單體測試 · 雙方倒下即回滿生命 · 暫停可更換設定'
  }else{
  const initialCount=16;
  for(let i=0;i<initialCount;i++)addEnemy(i*tau/initialCount+.24,155+Math.random()*65,i%3);
@@ -996,7 +1051,7 @@ function strike(e,damage,source){
  e.hitColor=kindColor[weapon.kind];
  impacts.push({x:e.x,y:e.y,weapon,hand:source?.hand||0,age:0,angle,damage:amount,absorbed,dead:e.hp<=0,seed:Math.random()*tau});
  if(impacts.length>128)impacts.shift();
- if(e.hp<=0){if(e.boss)announceBoss("BOSS 擊破　"+e.name);kills++;recoverPart();gems.push({x:e.x,y:e.y,born:elapsed,xp:e.boss?12:1})}
+ if(e.hp<=0){if(e.boss)announceBoss("BOSS 擊破　"+e.name);if(pair?.rewarded.has(e.slot))return;pair?.rewarded.add(e.slot);kills++;if(pair)return;recoverPart();gems.push({x:e.x,y:e.y,born:elapsed,xp:e.boss?12:1})}
 }
 const halfArc=Math.PI/24, enemyRadius=15;
 // Distance from the enemy center to the nearest point of the filled sector.
@@ -1194,6 +1249,7 @@ function hurtPlayer(e,raw){
  const hit=resolveDamage(p,raw,e.kind);
  if(hit.absorbed>0)flashShield(p,e.dx,e.dy,e.kind);
  p.inv=.8;
+ if(p.hp<=0&&pair){pairResult(false);return}
  if(p.hp<=0)menu('dead','機體停機',[['重新出擊',Math.floor(stageTime)+' 秒　擊破 '+kills+' 架',()=>reset()],['重新選擇機型','',choose]])
 }
 // 暫定平衡：CD 從起手計算，蓄力期間不能同時起另一招。
@@ -1470,7 +1526,7 @@ function tickBoss(e,dt){
  if(!a.fired||elapsed<a.at+.32)return;
  e.cast=null
  }
- if(elapsed>=e.open)e.hp=Math.min(e.maxHp,e.hp+dt*1.2);
+ if(elapsed!==e.revivedAt&&elapsed>=e.open)e.hp=Math.min(e.maxHp,e.hp+dt*1.2);
  // Avoid stacking two bodies on the same approach axis.
  for(const other of enemies){
  if(!other.boss||other===e)continue;
@@ -1584,6 +1640,7 @@ function bossHud(){
  return (bossTrial.dual?(b.slot?'B ':'A '):'測試 ')+(bossMoves[v.move]?.name||'隨機')+'／'+(attackForms[v.form]||'隨機')+'／'+statusNames[v.status]
  }).join('　')+(bossTrial.seed?' #'+bossTrial.seed:'')
  }
+ if(pair)text='<span style="color:#ffce77">'+pairLabel()+'</span><br>'+text;
  if(panel.dataset.text!==text){panel.dataset.text=text;panel.innerHTML=text}
 }
 function update(dt){
@@ -1592,6 +1649,7 @@ function update(dt){
  while(impacts.length&&impacts[0].age>=.68)impacts.shift();
  effects=effects.filter(fx=>(fx.age+=dt)<.42);
  elapsed+=dt;p.inv-=dt;move(dt);
+ if(pair)revivePair();
  // Combat time keeps running during lockdown. Only stage progression stops.
  if(!lockZone){
  stageTime+=dt;
@@ -1629,6 +1687,7 @@ function update(dt){
  strike(hit,7*Math.pow(1.2,p.core),s);
  return false;
  });
+ if(pair&&resolvePair()){enemies=[];fields=[];shockwaves=[];hostile=[];shots=[];return}
  enemies=enemies.filter(e=>e.hp>0);
  if(lockZone&&!enemies.some(e=>e.boss))endLock();
  if(bossTrial){
