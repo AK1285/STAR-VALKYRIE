@@ -118,7 +118,7 @@ function resize(){
  if(stick)for(const k of ["x","y","dx","dy"])stick[k]*=oldScale/scale;
 }
 window.onresize=resize;resize();
-// 原型假設：無限戰場、局內三選一、難度隨時間提高。數值均待測試。
+// 原型假設：有限戰場、局內三選一、難度隨時間提高。數值均待測試。
 // 機型差異及射程為原型假設，射程以戰場座標計算。
 const types=[
  {kind:'beam',name:'近戰型',weapon:'扇形光刃',reach:175,speed:220,damage:5,rate:.32,color:'#ffad68',style:'瞄準最近敵人，掃擊 15° 內全體'},
@@ -623,17 +623,54 @@ function trialSetup(t,dual=false){
 function chooseStage(t){
  previews.length=0;
  menu('stage',t.name+' · 選擇關卡',[
- ['一般無限制關卡','持續迎敵、拾取經驗與升級',()=>reset(t,0)],
- ...[1,3,5].map(n=>['DPS 測試 · '+n+' 個木樁',n===1?'固定單一目標':'固定橫排　'+'◎　'.repeat(n).trim(),()=>reset(t,n)]),
- ['BOSS 測試','單獨迎戰 · 自訂招式、模式與減益',()=>trialSetup(t)],
- ['雙 BOSS 測試','分別設定 A、B 的招式、模式與減益',()=>trialSetup(t,true)],
+ ['一般生存關卡',arenaSize('normal')+' · 持續迎敵與升級',()=>reset(t,0)],
+ ...[1,3,5].map(n=>['DPS 測試 · '+n+' 個木樁',arenaSize('dummy')+' · '+(n===1?'固定單一目標':'固定橫排　'+'◎　'.repeat(n).trim()),()=>reset(t,n)]),
+ ['BOSS 測試',arenaSize('solo')+' · 單獨迎戰 · 自訂招式、模式與減益',()=>trialSetup(t)],
+ ['雙 BOSS 測試',arenaSize('duo')+' · 分別設定 A、B 的招式、模式與減益',()=>trialSetup(t,true)],
  ['機娘整備庫','已改裝 '+[0,1,2,4,5].filter(j=>kitOf(t)[j]||wardrobe[types.indexOf(t)][j]!==types.indexOf(t)).length+' / 5　·　武器與換裝'+(saved?'':' · 僅本次有效')+'',()=>hangar(t)],
  ['返回選角','',choose],
  [defenseLabel(true),'木樁護盾 · 暫定每類各 30 點，僅吸收同類傷害',()=>{shieldMode=(shieldMode+1)%4;chooseStage(t)}],
  [defenseLabel(false),'木樁護甲 · 暫定同類減傷 25%，護盾先吸收',()=>{armorMode=(armorMode+1)%4;chooseStage(t)}]
  ]);
 }
+// 暫定場地大小（戰場座標）。人物與敵人的腳底中心為移動基準。
+const arenas={normal:[2400,1800],dummy:[1400,1400],solo:[1600,1400],duo:[2000,1600]};
+let arena;
+function arenaSize(key){return arenas[key].join(' × ')}
+function constrain(v,pad=0){
+ const x=arena.x-pad,y=arena.y-pad;
+ v.x=Math.max(-x,Math.min(x,v.x));v.y=Math.max(-y,Math.min(y,v.y));
+ return v
+}
+function inside(x,y,pad=0){return Math.abs(x)<=arena.x-pad&&Math.abs(y)<=arena.y-pad}
+function spawnWaveMob(){
+ // Reflect outward spawn rays back into the field instead of piling enemies against a wall.
+ const a=Math.random()*tau;
+ let dx=Math.cos(a),dy=Math.sin(a);
+ const edge=h/2-Math.sign(dy)*footOffset;
+ const r=Math.min(820,35+Math.min(w/2/Math.abs(dx),edge/fieldY/Math.abs(dy)));
+ if(Math.abs(p.x+dx*r)>arena.x-20)dx=-dx;
+ if(Math.abs(p.y+dy*r)>arena.y-20)dy=-dy;
+ addEnemy(Math.atan2(dy,dx),r)
+}
+function drawBoundary(){
+ const x=arena.x,y=arena.y*fieldY;
+ if(x-Math.abs(p.x)>w/2+32&&y-Math.abs(p.y)*fieldY>h/2+footOffset+32)return;
+ c.save();
+ c.beginPath();c.rect(-x,-y,2*x,2*y);
+ c.rect(-x-w,-y-h-footOffset,2*(x+w),2*(y+h+footOffset));
+ c.fillStyle='#030713eb';c.fill('evenodd');
+ c.strokeStyle='#f5aa51';c.lineWidth=3;c.shadowColor='#ff893c';c.shadowBlur=9;
+ c.strokeRect(-x,-y,2*x,2*y);c.shadowBlur=0;
+ c.lineWidth=6;c.setLineDash([14,9]);c.strokeStyle='#ffbc5877';
+ c.strokeRect(-x+8,-y+8,2*x-16,2*y-16);
+ c.setLineDash([]);c.strokeStyle='#ffaa4538';c.lineWidth=1;
+ c.strokeRect(-x+18,-y+18,2*x-36,2*y-36);
+ c.restore()
+}
+const fieldY=.58;
 function reset(t=type,count=0,trial=null){
+ const [width,height]=arenas[count?"dummy":trial?(trial.dual?"duo":"solo"):"normal"];arena={x:width/2,y:height/2};
  bossTrial=trial;
  bossSeed=trial?.seed||0;trialTime=0;shockwaves=[];hostile=[];dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
  $('hint').innerHTML=count?'點護盾或護甲切換，切換與重置會補滿護盾並清零<br>傷害與 DPS 僅計扣血量 · 光束藍色／物理橘色':battleHint;
@@ -821,7 +858,9 @@ function move(dt){
  p.lean.y+=(y/norm-p.lean.y)*blend;
  p.running=Math.hypot(x,y)>0;
  p.stride=p.running?(p.stride+Math.hypot(x,y)*step*runCadence/[19,18,17][types.indexOf(type)])%4:0;
- p.x+=x*step;p.y+=y*step;
+ const lastX=p.x,lastY=p.y;
+ p.x+=x*step;p.y+=y*step;constrain(p,18);
+ if(p.x===lastX&&p.y===lastY){p.running=false;p.stride=0}
 }
 function checkLevel(){
  if(p.xp<p.need)return;
@@ -1118,7 +1157,11 @@ function spawnBoss(slot=0){
  if(bossTrial){
  e.born=0;e.slot=slot;e.config=config;e.x=p.x+(bossTrial.dual?(slot?92:-92):0);e.y=p.y-116;e.ready=1.5+slot*.8
  }
- enemies.push(e);nextBoss=bossTrial?Infinity:nextBoss+60;
+ if(!bossTrial){
+ if(Math.abs(e.x)>arena.x-46)e.x=2*p.x-e.x;
+ if(e.y< -arena.y+46)e.y=p.y+218
+ }
+ constrain(e,46);enemies.push(e);nextBoss=bossTrial?Infinity:nextBoss+60;
  if(bossTrial?.dual&&slot)announceBoss('雙 BOSS 降臨 · '+enemies[0].name+' × '+e.name);else announceBoss('BOSS 降臨  /  '+e.name+'　弱 '+kindName[e.weak])
 }
 function bossStacks(age){return Math.max(0,Math.min(10,Math.floor((age+1e-7-30)/10)+1))}
@@ -1158,7 +1201,7 @@ function escapeExists(zones){
  const theta=i*tau/32;
  if(zones.every(a=>{
  const travel=speed*rate*Math.max(0,a.at-elapsed-.1);
- return !inBossZone(a,{x:p.x+Math.cos(theta)*travel,y:p.y+Math.sin(theta)*travel})
+ return !inBossZone(a,constrain({x:p.x+Math.cos(theta)*travel,y:p.y+Math.sin(theta)*travel},18))
  }))return true
  }
  }
@@ -1262,7 +1305,7 @@ function updateHostile(dt){
  const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
  a.angle+=Math.max(-dt*2.25,Math.min(dt*2.25,turn));
  a.dx=Math.cos(a.angle);a.dy=Math.sin(a.angle);
- a.x+=a.dx*dt*a.speed;a.y+=a.dy*dt*a.speed;
+ a.x+=a.dx*dt*a.speed;a.y+=a.dy*dt*a.speed;if(!inside(a.x,a.y))return false;
  if(dist(a,p)>18)return true;
  bossHit(a);return false
  })
@@ -1413,9 +1456,7 @@ function update(dt){
  updateHostile(dt);if(mode!=="play")return;tickRings(dt);if(mode!=="play")return;
  if(!dummyCount&&elapsed+1e-7>=nextBoss)spawnBoss();
  if(!dummyCount&&!bossTrial&&(spawn-=dt)<=0){
- const a=Math.random()*tau;
- const edge=h/2-Math.sign(Math.sin(a))*footOffset;
- addEnemy(a,35+Math.min(w/2/Math.abs(Math.cos(a)),edge/depth/Math.abs(Math.sin(a))));
+ spawnWaveMob();
  spawn=waveStats().gap;
  }
  if(!dummyCount)enemies=enemies.filter(e=>e.boss||dist(e,p)<Math.hypot(w,h/depth)+200);
@@ -1439,7 +1480,7 @@ function update(dt){
  if(s.target.hp>0)aim(s,s.target);
  const step=dt*310;s.x+=s.dx*step;s.y+=s.dy*step;
  const hit=enemies.find(e=>e.hp>0&&dist(e,s)<18);
- if(!hit)return (s.life-=dt)>0;
+ if(!hit)return inside(s.x,s.y)&&(s.life-=dt)>0;
  strike(hit,7*Math.pow(1.2,p.core),s);
  return false;
  });
@@ -1448,7 +1489,7 @@ function update(dt){
  e.flash-=dt;
  if(e.dummy)continue;
  aim(e,p);
- if(e.boss){tickBoss(e,dt);if(p.hp<=0)return;continue}
+ if(e.boss){tickBoss(e,dt);constrain(e,18);if(p.hp<=0)return;continue}
  if(e.flash>0){
  const fraction=1-Math.exp(-22*dt);
  e.x+=e.pushX*fraction;e.y+=e.pushY*fraction;
@@ -1460,12 +1501,13 @@ function update(dt){
  hurtPlayer(e,p.contact*mobBalance[e.unit].attack/10);e.x-=e.dx*55;e.y-=e.dy*55;
  if(p.hp<=0)return;
  }
+ constrain(e,15);
  }
  gems=gems.filter(g=>{
  const d=dist(g,p);
  if(d<20){p.xp+=g.xp;return false}
  if(d<p.range+Math.min(340,Math.max(0,elapsed-g.born-3)*55)){aim(g,p);g.x+=g.dx*dt*440;g.y+=g.dy*dt*440}
- return d<2400;
+ constrain(g);return true;
  });
  checkLevel();
 }
@@ -1814,6 +1856,7 @@ function render(){
  c.fillStyle=(i+j)%4===0?'#37caca':'#466077';c.fillRect(x+76,y+101,24,2);
  }
  c.restore();
+ drawBoundary();
  if(mode!=='choose'&&mode!=='stage'){
  c.save();c.translate(p.x,p.y*depth);c.scale(1,depth);
  c.globalAlpha=.32;c.setLineDash([10,8]);
@@ -1835,7 +1878,7 @@ function render(){
  if(!dummyCount)for(let i=Math.floor((p.x-w/2-60)/360);i<=(p.x+w/2+60)/360;i++){
  const x=i*360+145,offset=(i%2===0?95:235);
  for(let j=Math.floor((p.y*depth-footOffset-h/2-20-offset)/315);j<=(p.y*depth-footOffset+h/2+110-offset)/315;j++)
- layers.push({x,y:j*315+offset});
+ if(inside(x,(j*315+offset)/depth,36))layers.push({x,y:j*315+offset});
  }
  layers.sort((a,b)=>a.y-b.y);
  for(const {actor:e,gem:g,x,y} of layers){
