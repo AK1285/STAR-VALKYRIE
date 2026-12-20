@@ -635,14 +635,30 @@ function chooseStage(t){
 }
 // 暫定場地大小（戰場座標）。人物與敵人的腳底中心為移動基準。
 const arenas={normal:[2400,1800],dummy:[1400,1400],solo:[1600,1400],duo:[2000,1600]};
-let arena;
+let arena,lockZone=null,stageTime=0;
+function startLock(){
+ // Keep the whole enclosure inside the map, even when the pilot is in a corner.
+ const x=500,y=400;
+ const cx=Math.max(x-arena.x,Math.min(arena.x-x,p.x));
+ const cy=Math.max(y-arena.y,Math.min(arena.y-y,p.y));
+ lockZone={x,y,cx,cy};
+ const xp=gems.reduce((sum,g)=>sum+g.xp,0)+enemies.filter(e=>e.hp>0).length;
+ p.xp+=xp;
+ enemies=[];gems=[];shots=[];hostile=[];shockwaves=[];
+ spawnBoss();
+ announceBoss('戰場封鎖 · 回收 '+xp+' EXP')
+}
+function endLock(){
+ lockZone=null;hostile=[];shockwaves=[];shots=[];spawn=0;
+ announceBoss('BOSS 擊破 · 封鎖解除，恢復計時')
+}
 function arenaSize(key){return arenas[key].join(' × ')}
 function constrain(v,pad=0){
- const x=arena.x-pad,y=arena.y-pad;
- v.x=Math.max(-x,Math.min(x,v.x));v.y=Math.max(-y,Math.min(y,v.y));
+ const zone=lockZone||arena,{cx,cy}=zone,x=zone.x-pad,y=zone.y-pad;
+ v.x=Math.max(cx-x,Math.min(cx+x,v.x));v.y=Math.max(cy-y,Math.min(cy+y,v.y));
  return v
 }
-function inside(x,y,pad=0){return Math.abs(x)<=arena.x-pad&&Math.abs(y)<=arena.y-pad}
+function inside(x,y,pad=0){const z=lockZone||arena;return Math.abs(x-z.cx)<=z.x-pad&&Math.abs(y-z.cy)<=z.y-pad}
 function spawnWaveMob(){
  // Reflect outward spawn rays back into the field instead of piling enemies against a wall.
  const a=Math.random()*tau;
@@ -654,15 +670,15 @@ function spawnWaveMob(){
  addEnemy(Math.atan2(dy,dx),r)
 }
 function drawBoundary(){
- const x=arena.x,y=arena.y*fieldY;
- if(x-Math.abs(p.x)>w/2+32&&y-Math.abs(p.y)*fieldY>h/2+footOffset+32)return;
+ const zone=lockZone||arena,{cx,cy}=zone,x=zone.x,y=zone.y*fieldY;
+ if(x-Math.abs(p.x-cx)>w/2+32&&y-Math.abs(p.y-cy)*fieldY>h/2+footOffset+32)return;
  c.save();
- c.beginPath();c.rect(-x,-y,2*x,2*y);
+ c.translate(cx,cy*fieldY);c.beginPath();c.rect(-x,-y,2*x,2*y);
  c.rect(-x-w,-y-h-footOffset,2*(x+w),2*(y+h+footOffset));
  c.fillStyle='#030713eb';c.fill('evenodd');
- c.strokeStyle='#f5aa51';c.lineWidth=3;c.shadowColor='#ff893c';c.shadowBlur=9;
+ c.strokeStyle=lockZone?'#ff4868':'#f5aa51';c.lineWidth=3;c.shadowColor=c.strokeStyle;c.shadowBlur=9;
  c.strokeRect(-x,-y,2*x,2*y);c.shadowBlur=0;
- c.lineWidth=6;c.setLineDash([14,9]);c.strokeStyle='#ffbc5877';
+ c.lineWidth=6;c.setLineDash([14,9]);c.strokeStyle=lockZone?'#ff638aaa':'#ffbc5877';
  c.strokeRect(-x+8,-y+8,2*x-16,2*y-16);
  c.setLineDash([]);c.strokeStyle='#ffaa4538';c.lineWidth=1;
  c.strokeRect(-x+18,-y+18,2*x-36,2*y-36);
@@ -670,7 +686,7 @@ function drawBoundary(){
 }
 const fieldY=.58;
 function reset(t=type,count=0,trial=null){
- const [width,height]=arenas[count?"dummy":trial?(trial.dual?"duo":"solo"):"normal"];arena={x:width/2,y:height/2};
+ const [width,height]=arenas[count?"dummy":trial?(trial.dual?"duo":"solo"):"normal"];arena={x:width/2,y:height/2,cx:0,cy:0};lockZone=null;stageTime=0;
  bossTrial=trial;
  bossSeed=trial?.seed||0;trialTime=0;shockwaves=[];hostile=[];dummyCount=count;nextBoss=60;bossNoticeEnd=0;bossNotice='';
  $('hint').innerHTML=count?'點護盾或護甲切換，切換與重置會補滿護盾並清零<br>傷害與 DPS 僅計扣血量 · 光束藍色／物理橘色':battleHint;
@@ -904,13 +920,13 @@ const mobBalance=[
  {hp:3,speed:82,attack:9,kind:'physical'}
 ];
 function waveStats(){
- const minute=Math.floor(elapsed/60),phase=elapsed%60;
+ const minute=Math.floor(stageTime/60),phase=stageTime%60;
  const gap=phase<12 ? .72 : phase<32 ? .53 : phase<50 ? .38 : .29;
- return {gap:Math.max(.2,gap/(1+.12*minute)),extra:Math.floor(elapsed/35)+Math.max(0,minute-1),speed:Math.min(65,minute*9)}
+ return {gap:Math.max(.2,gap/(1+.12*minute)),extra:Math.floor(stageTime/35)+Math.max(0,minute-1),speed:Math.min(65,minute*9)}
 }
 function addEnemy(a,r,unit=Math.floor(Math.random()*3)){
  // 開局保留普通敵人，後續加入不同防禦。藍色核心為光束接觸傷害。
- const model=mobBalance[unit],variant=elapsed>=45?Math.floor(Math.random()*5):0;
+ const model=mobBalance[unit],variant=stageTime>=45?Math.floor(Math.random()*5):0;
  const kind=model.kind;
  const defense=defenses(0,variant<=2?variant:0);
  if(variant>2)defense.shield[channels[variant-3]]=1;
@@ -1152,14 +1168,14 @@ function spawnBoss(slot=0){
  const wave=bossTrial?1:nextBoss/60;
  const index=bossTrial?(choice<0?Math.floor(bossRand()*bossModels.length):choice):(wave-1)%bossModels.length;
  const model=bossModels[index],hp=380+140*(wave-1);
- const e={...defenses(),...model,boss:true,wave,born:nextBoss,stacks:0,hp,maxHp:hp,flash:0,
- x:p.x+(wave%2?1:-1)*Math.min(110,w*.24),y:p.y-218,cooldowns:[0,0,0],ready:nextBoss+3,open:0,cast:null};
+ const e={...defenses(),...model,boss:true,wave,born:elapsed,stacks:0,hp,maxHp:hp,flash:0,
+ x:p.x+(wave%2?1:-1)*Math.min(110,w*.24),y:p.y-218,cooldowns:[0,0,0],ready:elapsed+3,open:0,cast:null};
  if(bossTrial){
  e.born=0;e.slot=slot;e.config=config;e.x=p.x+(bossTrial.dual?(slot?92:-92):0);e.y=p.y-116;e.ready=1.5+slot*.8
  }
- if(!bossTrial){
- if(Math.abs(e.x)>arena.x-46)e.x=2*p.x-e.x;
- if(e.y< -arena.y+46)e.y=p.y+218
+ if(lockZone){
+ if(Math.abs(e.x-lockZone.cx)>lockZone.x-46)e.x=2*p.x-e.x;
+ if(e.y<lockZone.cy-lockZone.y+46)e.y=p.y+218
  }
  constrain(e,46);enemies.push(e);nextBoss=bossTrial?Infinity:nextBoss+60;
  if(bossTrial?.dual&&slot)announceBoss('雙 BOSS 降臨 · '+enemies[0].name+' × '+e.name);else announceBoss('BOSS 降臨  /  '+e.name+'　弱 '+kindName[e.weak])
@@ -1177,7 +1193,7 @@ function hurtPlayer(e,raw){
  const hit=resolveDamage(p,raw,e.kind);
  if(hit.absorbed>0)flashShield(p,e.dx,e.dy,e.kind);
  p.inv=.8;
- if(p.hp<=0)menu('dead','機體停機',[['重新出擊',Math.floor(elapsed)+' 秒　擊破 '+kills+' 架',()=>reset()],['重新選擇機型','',choose]])
+ if(p.hp<=0)menu('dead','機體停機',[['重新出擊',Math.floor(stageTime)+' 秒　擊破 '+kills+' 架',()=>reset()],['重新選擇機型','',choose]])
 }
 // 暫定平衡：CD 從起手計算，蓄力期間不能同時起另一招。
 const bossMoves=[
@@ -1419,15 +1435,15 @@ function bossHud(){
  const status=[['slow','緩速 −30%'],['weakAttack','輸出 −25%']].filter(([k])=>p[k]>elapsed).map(([k,label])=>label+' '+(p[k]-elapsed).toFixed(1)+'s').join('　');
  list.sort((a,b)=>a.wave-b.wave||a.slot-b.slot);
  const e=list[0],panel=$('bossHud');
- panel.hidden=mode!=='play'||dummyCount||(!status&&!e&&elapsed<nextBoss-5&&elapsed>=bossNoticeEnd);
+ panel.hidden=mode!=='play'||dummyCount||(!status&&!e&&stageTime<nextBoss-5&&elapsed>=bossNoticeEnd);
  if(panel.hidden)return;
- const notice=elapsed>=nextBoss-5?'⚠ BOSS 接近　'+Math.ceil(nextBoss-elapsed)+' 秒':elapsed<bossNoticeEnd?bossNotice:'';
+ const notice=stageTime>=nextBoss-5?'⚠ BOSS 接近　'+Math.ceil(nextBoss-stageTime)+' 秒':elapsed<bossNoticeEnd?bossNotice:'';
  let text=notice;
  if(e){
  const a=e.cast;
  const state=a?(!a.fired?'⚠ ':'')+bossMoves[a.id].name+'·'+attackForms[a.form]+(a.debuff?' ◆':''):e.open>elapsed?'核心暴露 ×2':'再生中';
  const left=e.stacks===10?'滿層':Math.ceil(e.born+30+10*e.stacks-elapsed)+' 秒後強化';
- text+=(notice?'<br>':'')+'BOSS '+e.wave+' · '+e.name+'　'+Math.ceil(e.hp)+' / '+e.maxHp+(list.length>1?'　共 '+list.length+' 體':'')+
+ text+=(notice?'<br>':'')+(lockZone?'🔒 封鎖中 · 計時暫停 · ':'')+'BOSS '+e.wave+' · '+e.name+'　'+Math.ceil(e.hp)+' / '+e.maxHp+(list.length>1?'　共 '+list.length+' 體':'')+
  '<br><span style="color:'+kindColor[e.weak]+'">弱 '+kindName[e.weak]+'</span>　'+state+'　↑'+e.stacks+'/10 · '+left
  }
  if(list.length>1){
@@ -1453,9 +1469,15 @@ function update(dt){
  while(impacts.length&&impacts[0].age>=.68)impacts.shift();
  effects=effects.filter(fx=>(fx.age+=dt)<.42);
  elapsed+=dt;p.inv-=dt;move(dt);
+ // Combat time keeps running during lockdown. Only stage progression stops.
+ if(!lockZone){
+ stageTime+=dt;
+ if(!dummyCount&&!bossTrial&&stageTime+1e-7>=nextBoss){
+ stageTime=nextBoss;startLock()
+ }
+ }
  updateHostile(dt);if(mode!=="play")return;tickRings(dt);if(mode!=="play")return;
- if(!dummyCount&&elapsed+1e-7>=nextBoss)spawnBoss();
- if(!dummyCount&&!bossTrial&&(spawn-=dt)<=0){
+ if(!lockZone&&!dummyCount&&!bossTrial&&(spawn-=dt)<=0){
  spawnWaveMob();
  spawn=waveStats().gap;
  }
@@ -1485,6 +1507,7 @@ function update(dt){
  return false;
  });
  enemies=enemies.filter(e=>e.hp>0);
+ if(lockZone&&!enemies.some(e=>e.boss))endLock();
  for(const e of enemies){
  e.flash-=dt;
  if(e.dummy)continue;
@@ -1965,7 +1988,7 @@ function render(){
  $('life').textContent='HP '+damageText(p.hp);$('hp').style.width=100*p.hp/p.maxHp+'%';
  $('level').textContent='LV.'+p.lv+' '+p.xp+'/'+p.need;$('xp').style.width=p.xp/p.need*100+'%';
  $('score').textContent=dummyCount?'木樁 ×'+dummyCount:bossTrial?'測試':'擊破 '+kills;
- $('clock').textContent=[elapsed/60,elapsed%60].map(n=>String(Math.floor(n)).padStart(2,'0')).join(':');
+ $('clock').textContent=[stageTime/60,stageTime%60].map(n=>String(Math.floor(n)).padStart(2,'0')).join(':');
  bossHud();
  $('hint').hidden=elapsed>12;
  $('salvage').hidden=mode!=='play'||elapsed>=noticeUntil;
