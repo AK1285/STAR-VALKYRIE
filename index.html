@@ -1184,14 +1184,14 @@ function drawMob(e){
  c.imageSmoothingEnabled=true;c.imageSmoothingQuality="high";c.drawImage(im,-size/2,-size*.66+bob,size,size*im.height/im.width);
  c.restore()
 }
-// 每列依序為四段配額、三型總量、HP、速度及首領 HP。
+// 每列依序為四段配額、三型總量、HP、速度、首領 HP 與技能傷害倍率。
 const waves=[
- [[20,30,30,40],[60,24,36],[3,5,4],[94,62,82],320],
- [[25,37,38,50],[60,45,45],[4,6,5],[98,66,88],520],
- [[30,44,46,60],[63,54,63],[5,8,6],[102,70,94],760],
- [[35,51,54,70],[63,63,84],[6,10,8],[106,74,100],980],
- [[40,58,62,80],[60,84,96],[8,12,10],[110,78,106],1160],
- [[45,65,70,90],[54,108,108],[10,14,12],[114,82,112],1300]
+ [[20,30,30,40],[60,24,36],[3,5,4],[94,62,82],530,0.5],
+ [[25,37,38,50],[60,45,45],[4,6,5],[98,66,88],1260,0.6],
+ [[30,44,46,60],[63,54,63],[5,8,6],[102,70,94],2050,0.45],
+ [[35,51,54,70],[63,63,84],[6,10,8],[106,74,100],2220,0.95],
+ [[40,58,62,80],[60,84,96],[8,12,10],[110,78,106],2360,1.3],
+ [[45,65,70,90],[54,108,108],[10,14,12],[114,82,112],2500,1.45]
 ];
 const mobBalance=[{attack:0,kind:'physical'},{attack:8,kind:'beam'},{attack:9,kind:'physical'}];
 let pendingWave=null;
@@ -1281,7 +1281,7 @@ function strike(e,damage,source){
  if(e.hp<=0)return;
  const weapon=source?.rocket?missileWeapon:source?.weapon||p.weapon;
  if(p.weakAttack>elapsed)damage*=.75;
- if(e.boss)damage*=(weapon.kind===e.weak?(bossTrial?1.6:1.25):(bossTrial ? .45 : .85))*(elapsed<e.open?(bossTrial?2:1.5):1);
+ if(e.boss)damage*=(weapon.kind===e.weak?(bossTrial?1.6:1.15):(bossTrial ? .45 : .95))*(elapsed<e.open?(bossTrial?2:1.5):1);
  const {amount,absorbed}=resolveDamage(e,damage,weapon.kind);
  if(e.dummy)absorbedTotal+=absorbed;
  damageTotal+=amount;
@@ -1475,8 +1475,11 @@ function spawnBoss(slot=0){
  const config=bossTrial?.configs[slot],choice=config?.model;
  const wave=bossTrial?1:nextBoss/60;
  const index=bossTrial?(choice<0?Math.floor(bossRand()*bossModels.length):choice):(wave-1)%bossModels.length;
- const model=bossModels[index],hp=bossTrial?380:waveHP(waves[Math.min(5,wave-1)][4],wave);
- const e={...defenses(),...model,boss:true,wave,born:elapsed,stacks:0,hp,maxHp:hp,flash:0,
+ const model=bossModels[index],row=waves[Math.min(5,wave-1)];
+ const hp=bossTrial?380:waveHP(row[4],wave);
+ // 生存模式分波調整招式與場地傷害。接觸傷害、試煉和共用模型維持原值。
+ const power=model.power*(bossTrial?1:row[5]);
+ const e={...defenses(),...model,power,boss:true,wave,born:elapsed,stacks:0,hp,maxHp:hp,flash:0,
  x:p.x+(wave%2?1:-1)*Math.min(110,w*.24),y:p.y-218,cooldowns:[0,0,0],ready:elapsed+3,open:0,cast:null};
  if(bossTrial){
  e.born=0;e.slot=slot;e.config=config;e.x=p.x+(bossTrial.dual?(slot?92:-92):0);e.y=p.y-116;e.ready=1.5+slot*.8
